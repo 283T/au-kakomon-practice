@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="令和7年度秋期のシステム監査技術者試験をブラウザで演習。午前Ⅱの即時採点と、午後Ⅰ・午後ⅡのCBT形式の記述・論述練習。">
+  <meta name="theme-color" content="#15332e">
+  <title>システム監査 過去問演習</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="app.js"></script>
+</head>
+<body>
+  <a class="skip" href="#app">本文へ移動</a>
+  <header class="site-header">
+    <div class="header-inner">
+      <a class="brand" href="#" aria-label="システム監査 過去問演習 ホーム">
+        <span class="brand-mark" aria-hidden="true">AU</span>
+        <span>システム監査<span class="brand-suffix"> 過去問演習</span></span>
+      </a>
+      <nav aria-label="科目">
+        <a href="#am2">午前Ⅱ</a>
+        <a href="#pm1">午後Ⅰ</a>
+        <a href="#pm2">午後Ⅱ</a>
+      </nav>
+    </div>
+  </header>
+  <main id="app" tabindex="-1"></main>
+  <footer class="site-footer">
+    <span>システム監査技術者試験の非公式学習サイト</span>
+    <a href="https://www.ipa.go.jp/shiken/mondai-kaiotu/2025r07.html" target="_blank" rel="noopener">IPAの原典資料</a>
+  </footer>
+  <dialog id="confirm-dialog" aria-labelledby="dialog-title">
+    <form method="dialog">
+      <h2 id="dialog-title"></h2>
+      <p id="dialog-message"></p>
+      <div class="actions">
+        <button value="cancel" autofocus>戻る</button>
+        <button class="primary" value="confirm">確定</button>
+      </div>
+    </form>
+  </dialog>
+  <noscript>演習にはJavaScriptを有効にしてください。</noscript>
+</body>
+</html>
