@@ -1,4 +1,4 @@
-import { morning, papers, official, year, sourceLabel } from "./papers.js";
+import { defaultEdition, editions } from "./papers.js";
 
 import { problemToolbar, problemPages, bindProblem, bindDivider, calculatorMarkup, bindCalculator, bindFloatingPanel } from "./cbt-tools.js";
 
@@ -6,7 +6,10 @@ const cbtGuide = "https://cbt-s.com/examinee/files/examination/17907371381.pdf";
 const app = document.querySelector("#app");
 const dialog = document.querySelector("#confirm-dialog");
 const letters = ["ア", "イ", "ウ", "エ"];
-const storagePrefix = "au-practice:2025a:";
+const editionById = new Map(editions.map(item => [item.id, item]));
+const editionPicker = document.querySelector("#edition-picker");
+editionPicker.replaceChildren(...editions.map(item => new Option(item.label, item.id)));
+let edition = editionById.get(defaultEdition);
 const sectionNames = { am2: "午前Ⅱ", pm1: "午後Ⅰ", pm2: "午後Ⅱ" };
 const subtitles = { am2: "科目A-2", pm1: "科目B-1", pm2: "科目B-2" };
 const memory = new Map();
@@ -14,10 +17,11 @@ const graphemes = new Intl.Segmenter("ja", { granularity: "grapheme" });
 let screenCleanup = () => {};
 let storageFailed = false;
 
-function load(key) {
+function load(section) {
+  const key = `au-practice:${edition.id}:${section}`;
   if (memory.has(key)) return memory.get(key);
   try {
-    const value = JSON.parse(localStorage.getItem(storagePrefix + key));
+    const value = JSON.parse(localStorage.getItem(key));
     if (value) memory.set(key, value);
     return value;
   } catch {
@@ -26,10 +30,11 @@ function load(key) {
   }
 }
 
-function save(key, value) {
+function save(section, value) {
+  const key = `au-practice:${edition.id}:${section}`;
   memory.set(key, value);
   try {
-    localStorage.setItem(storagePrefix + key, JSON.stringify(value));
+    localStorage.setItem(key, JSON.stringify(value));
   } catch {
     storageFailed = true;
   }
@@ -45,12 +50,20 @@ function external(url, label, style = "") {
   return `<a class="${style}" href="${url}" target="_blank" rel="noopener">${label}</a>`;
 }
 
+function official(section, type, page) {
+  return `${edition.pdfBase}${section}_${type}.pdf${page ? `#page=${page}` : ""}`;
+}
+
 function source(section, number) {
-  return external(official(section, "qs"), sourceLabel(section, number));
+  return external(official(section, "qs"), `出典：${edition.label} システム監査技術者試験 ${sectionNames[section]} 問${number}`);
+}
+
+function routeHash(path = "", id = edition.id) {
+  return "#" + (id === defaultEdition ? path : path ? `${id}/${path}` : id);
 }
 
 function restoreNote() {
-  return storageFailed ? "このブラウザでは端末への保存が利用できません。" : "学習履歴と答案はこのブラウザに保存されます。";
+  return storageFailed ? "このブラウザでは端末への保存が利用できません。" : "学習履歴と答案は年度・科目ごとにこのブラウザに保存されます。";
 }
 
 function show(html, focus = true) {
@@ -64,8 +77,8 @@ function show(html, focus = true) {
 }
 
 function heading(section, description) {
-  return `<a href="#">科目一覧</a><div class="screen-heading">
-    <div class="eyebrow">${year} · ${subtitles[section]}</div>
+  return `<a href="${routeHash()}">科目一覧</a><div class="screen-heading">
+    <div class="eyebrow">${edition.label} · ${subtitles[section]}</div>
     <h1>${sectionNames[section]}</h1><p>${description}</p></div>`;
 }
 
@@ -88,17 +101,17 @@ function home() {
     pm2: ["論述 · 120分", "2問から1問選び、設問ごとの字数を確認しながら論述。終了後は採点講評で振り返れます。"],
   };
   show(`<section class="hero"><div class="wrap">
-    <div class="eyebrow">${year}</div><h1>システム監査技術者試験<br>過去問演習</h1>
+    <div class="eyebrow">${edition.label}</div><h1>システム監査技術者試験<br>過去問演習</h1>
     <p>午前Ⅱの答え合わせから、午後Ⅰ・ⅡのCBT形式の練習まで。</p>
     </div></section>
     <section class="wrap subjects"><h2 class="section-title">科目を選ぶ</h2>
     <div class="card-grid">${Object.entries(descriptions).map(([id, [meta, detail]]) => `
       <article class="card"><div><div class="card-meta">${meta}</div><h3>${sectionNames[id]}</h3></div>
-      <p>${detail}</p><a class="button primary" href="#${id}">${sectionNames[id]}を開く</a></article>
+      <p>${detail}</p><a class="button primary" href="${routeHash(id)}">${sectionNames[id]}を開く</a></article>
     `).join("")}</div><p class="note">${restoreNote()}</p></section>`);
 }
 
-function newMorning(numbers = morning.map(question => question.number)) {
+function newMorning(numbers = edition.morning.map(question => question.number)) {
   const session = { numbers, answers: {}, index: 0, done: false };
   save("am2", session);
   runMorning(session);
@@ -121,7 +134,7 @@ function morningNumbers(session, active) {
   return session.numbers.map(number => {
     const answer = session.answers[number];
     const solved = answer !== undefined;
-    const correct = solved && morning[number - 1].answer === answer;
+    const correct = solved && edition.morning[number - 1].answer === answer;
     return `<button data-number="${number}" ${number === active ? 'aria-current="step"' : ""}
       class="${solved ? (correct ? "correct" : "incorrect") : ""}"
       aria-label="問${number} ${solved ? (correct ? "正解" : "不正解") : "未解答"}">${number}</button>`;
@@ -130,19 +143,19 @@ function morningNumbers(session, active) {
 
 function runMorning(session, focus = true) {
   const number = session.numbers[session.index];
-  const question = morning[number - 1];
+  const question = edition.morning[number - 1];
   const answer = session.answers[number];
   const hasAnswer = answer !== undefined;
   const correct = answer === question.answer;
   const solved = Object.keys(session.answers).length;
   show(`<div class="narrow screen">
-    <div class="actions"><a href="#am2" id="leave-am">午前Ⅱのメニュー</a></div>
-    <div class="screen-heading"><div class="eyebrow">${year}</div><h1>午前Ⅱ</h1></div>
+    <div class="actions"><a href="${routeHash("am2")}" id="leave-am">午前Ⅱのメニュー</a></div>
+    <div class="screen-heading"><div class="eyebrow">${edition.label}</div><h1>午前Ⅱ</h1></div>
     <section class="surface" aria-labelledby="question-title">
       <div class="morning-status"><h2 id="question-title">問${number}</h2><span>${solved} / ${session.numbers.length} 問解答済み</span></div>
       <progress value="${solved}" max="${session.numbers.length}" aria-label="解答の進捗"></progress>
-      <img class="question-image" src="assets/am2-${number}.webp" width="${question.width}" height="${question.height}" alt="問${number}の問題文と選択肢">
-      <p class="source">${external(`assets/am2-${number}.webp`, "問題画像を拡大")}</p>
+      <img class="question-image" src="${edition.assets}/am2-${number}.webp" width="${question.width}" height="${question.height}" alt="問${number}の問題文と選択肢">
+      <p class="source">${external(`${edition.assets}/am2-${number}.webp`, "問題画像を拡大")}</p>
       <div class="answer-choices" role="group" aria-label="四択の解答">${letters.map((letter, index) => `
         <button data-answer="${index}" ${hasAnswer ? "disabled" : ""}
           class="${hasAnswer && index === question.answer ? "correct" : hasAnswer && index === answer ? "incorrect" : ""}">${letter}</button>`).join("")}</div>
@@ -184,7 +197,7 @@ function runMorning(session, focus = true) {
 }
 
 function morningReview(session) {
-  const correct = session.numbers.filter(number => session.answers[number] === morning[number - 1].answer);
+  const correct = session.numbers.filter(number => session.answers[number] === edition.morning[number - 1].answer);
   const retry = session.numbers.filter(number => !correct.includes(number));
   show(`<div class="narrow screen">${heading("am2", "演習結果")}
     <section class="surface"><h2>${correct.length} / ${session.numbers.length} 問正解</h2>
@@ -198,12 +211,12 @@ function morningReview(session) {
   app.querySelectorAll("[data-number]").forEach(button => {
     button.onclick = () => {
       const number = Number(button.dataset.number);
-      const question = morning[number - 1];
+      const question = edition.morning[number - 1];
       const choice = session.answers[number];
       const pane = document.querySelector("#am-review-question");
       pane.innerHTML = `<section class="surface" tabindex="-1"><h2>問${number}</h2>
         <p>あなたの解答 ${choice === undefined ? "未解答" : letters[choice]}　正解 ${letters[question.answer]}</p>
-        <img class="question-image" src="assets/am2-${number}.webp" width="${question.width}" height="${question.height}" alt="問${number}の問題文と選択肢">
+        <img class="question-image" src="${edition.assets}/am2-${number}.webp" width="${question.width}" height="${question.height}" alt="問${number}の問題文と選択肢">
         <p class="source">${source("am2", number)}</p></section>`;
       pane.firstElementChild.focus({ preventScroll: true });
       pane.scrollIntoView({ block: "start" });
@@ -268,7 +281,7 @@ function answerFields(question, index, session) {
     const key = answerKey(index, field);
     const value = session.answers[key] || "";
     const status = fieldStatus(field, value);
-    const control = field.short ? `<input type="text" value="${escape(value)}"` : `<textarea rows="${field.min ? 8 : 3}"`;
+    const control = field.short ? `<input type="text" value="${escape(value)}"` : `<textarea rows="${field.rows ?? (field.min ? 8 : 3)}"`;
     return `<div class="field" id="field-${key}">
       <div class="field-head"><label for="answer-${key}">${field.label}</label>
       <label class="review-check"><input type="checkbox" data-review="${key}" aria-label="${field.label}を後で見直す" ${session.flags[key] ? "checked" : ""}>見直す</label></div>
@@ -300,7 +313,7 @@ function showExamDialog(popup, title, body) {
 
 function exam(section, session, view = examView(), { select = false, fieldKey } = {}) {
   if (Date.now() >= session.deadline && !session.done) return finishExam(section, session, true);
-  const paper = papers[section];
+  const paper = edition.papers[section];
   const index = session.active;
   const question = paper[index];
   const required = session.minutes === 90 ? 2 : 1;
@@ -309,7 +322,7 @@ function exam(section, session, view = examView(), { select = false, fieldKey } 
 
   show(`<div class="exam cbt-workspace ${view.inverted ? "cbt-inverted" : ""}">
     <header class="exam-top">
-      <div><p class="note">${year} · ${subtitles[section]} · ${session.minutes}分</p><h1>${sectionNames[section]} CBT演習</h1></div>
+      <div><p class="note">${edition.label} · ${subtitles[section]} · ${session.minutes}分</p><h1>${sectionNames[section]} CBT演習</h1></div>
       <div class="exam-tools">
         <span class="note" id="time-label">残り時間</span><span class="timer" role="timer" aria-labelledby="time-label"></span>
         <button type="button" id="problem-select">問題選択</button>
@@ -333,8 +346,8 @@ function exam(section, session, view = examView(), { select = false, fieldKey } 
         <header class="pane-head"><h2 id="question-pane-title">問題文 · 問${index + 1}</h2></header>
         ${problemToolbar(view.zoom)}
         <div class="pane-body" id="problem-content" tabindex="0" style="--zoom: ${view.zoom}%">
-          ${problemPages(section, index, question.pages)}
-          ${section === "pm2" ? `<p class="source">${external(official(section, "qs", 3), "IPA 業務概要の記入方法")}</p>` : ""}
+          ${problemPages(edition.assets, section, index, question.pages)}
+          ${section === "pm2" ? `<p class="source">${external(official(section, "qs", edition.overviewPage), "IPA 業務概要の記入方法")}</p>` : ""}
           <p class="source">${source(section, index + 1)} · 問題冊子から該当ページを切り出して掲載</p>
         </div>
       </section>
@@ -351,7 +364,7 @@ function exam(section, session, view = examView(), { select = false, fieldKey } 
     <footer class="cbt-footer">
       <div class="actions"><button type="button" id="answer-status">解答状況</button>
         <button type="button" id="calculator-toggle" aria-controls="calculator-panel" aria-expanded="false">電卓</button>
-        <a class="button" href="#problem/${section}/${index}" id="separate-problem">問題（別画面）</a></div>
+        <a class="button" href="${routeHash(`problem/${section}/${index}`)}" id="separate-problem">問題（別画面）</a></div>
       <div class="actions"><button type="button" id="review-question">後で見直す</button>
         <button type="button" id="previous-pm" ${index === 0 ? "disabled" : ""}>前の問題</button>
         <button type="button" id="next-pm" ${index === paper.length - 1 ? "disabled" : ""}>次の問題</button>
@@ -634,13 +647,13 @@ function exam(section, session, view = examView(), { select = false, fieldKey } 
 }
 
 function problemReader(section, index, inverted) {
-  const question = papers[section]?.[index];
+  const question = edition.papers[section]?.[index];
   if (!question) return home();
   show(`<div class="problem-reader cbt-workspace ${inverted ? "cbt-inverted" : ""}">
-    <header class="exam-top"><h1>${sectionNames[section]} · 問${index + 1} 問題文</h1></header>
+    <header class="exam-top"><div><p class="note">${edition.label}</p><h1>${sectionNames[section]} · 問${index + 1} 問題文</h1></div></header>
     ${problemToolbar(100)}
     <div class="pane-body" id="problem-content" tabindex="0" style="--zoom: 100%">
-      ${problemPages(section, index, question.pages)}
+      ${problemPages(edition.assets, section, index, question.pages)}
       <p class="source">${source(section, index + 1)} · 問題冊子から該当ページを切り出して掲載</p>
     </div>
   </div>`);
@@ -657,7 +670,7 @@ function finishExam(section, session, expired) {
 }
 
 function afternoonReview(section, session) {
-  const paper = papers[section];
+  const paper = edition.papers[section];
   show(`<div class="wrap screen">${heading(section, session.expired ? "制限時間に達したため、保存済みの答案を表示しています。" : "演習を終了しました。自分の答案とIPAの資料を照らし合わせて確認できます。")}
     <div class="review-panel">
       <section class="surface"><h2>あなたの答案</h2>
@@ -681,11 +694,29 @@ function afternoonReview(section, session) {
 }
 
 function route() {
-  const section = location.hash.slice(1);
+  const path = location.hash.slice(1).split("/");
+  edition = editionById.get(path[0]) || editionById.get(defaultEdition);
+  if (editionById.has(path[0])) path.shift();
+  const section = path.join("/");
+
+  if (dialog.open) dialog.close("route");
+  editionPicker.value = edition.id;
+  editionPicker.onchange = () => {
+    location.hash = routeHash(Object.hasOwn(sectionNames, section) ? section : "", editionPicker.value);
+  };
+  document.querySelector(".brand").href = routeHash();
+  document.querySelector("#ipa-archive").href = edition.archiveUrl;
   document.querySelectorAll(".site-header nav a").forEach(link => {
-    if (link.hash === location.hash) link.setAttribute("aria-current", "page");
+    const target = link.dataset.section;
+    link.href = routeHash(target);
+    if (target === section) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
-    link.onclick = () => { if (link.hash === location.hash) route(); };
+    link.onclick = event => {
+      if (target === section) {
+        event.preventDefault();
+        route();
+      }
+    };
   });
   const reader = /^problem\/(pm[12])\/([0-2])(\/inverted)?$/.exec(section);
   if (reader) return problemReader(reader[1], Number(reader[2]), Boolean(reader[3]));

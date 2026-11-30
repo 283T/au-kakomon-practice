@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="令和7年度秋期のシステム監査技術者試験をブラウザで演習。午前Ⅱの即時採点と、午後Ⅰ・午後ⅡのCBT形式の記述・論述練習。">
+  <meta name="description" content="令和5〜7年度秋期のシステム監査技術者試験をブラウザで演習。午前Ⅱの即時採点と、午後Ⅰ・午後ⅡのCBT形式の記述・論述練習。">
   <meta name="theme-color" content="#15332e">
   <title>システム監査 過去問演習</title>
   <link rel="stylesheet" href="style.css">
@@ -17,17 +17,23 @@
         <span class="brand-mark" aria-hidden="true">AU</span>
         <span>システム監査<span class="brand-suffix"> 過去問演習</span></span>
       </a>
-      <nav aria-label="科目">
-        <a href="#am2">午前Ⅱ</a>
-        <a href="#pm1">午後Ⅰ</a>
-        <a href="#pm2">午後Ⅱ</a>
-      </nav>
+      <div class="header-controls">
+        <div class="edition-control">
+          <label for="edition-picker">年度</label>
+          <select id="edition-picker"></select>
+        </div>
+        <nav aria-label="科目">
+          <a href="#am2" data-section="am2">午前Ⅱ</a>
+          <a href="#pm1" data-section="pm1">午後Ⅰ</a>
+          <a href="#pm2" data-section="pm2">午後Ⅱ</a>
+        </nav>
+      </div>
     </div>
   </header>
   <main id="app" tabindex="-1"></main>
   <footer class="site-footer">
     <span>システム監査技術者試験の非公式学習サイト</span>
-    <a href="https://www.ipa.go.jp/shiken/mondai-kaiotu/2025r07.html" target="_blank" rel="noopener">IPAの原典資料</a>
+    <a id="ipa-archive" href="https://www.ipa.go.jp/shiken/mondai-kaiotu/2025r07.html" target="_blank" rel="noopener">IPAの原典資料</a>
   </footer>
   <dialog id="confirm-dialog" aria-labelledby="dialog-title">
     <form method="dialog">

@@ -17,9 +17,9 @@ export function problemToolbar(zoom) {
   </div>`;
 }
 
-export function problemPages(section, index, pages) {
+export function problemPages(assets, section, index, pages) {
   return pages.map(([page, height]) => `<div class="problem-page">
-    <img src="assets/${section}-p${page}.webp" width="1200" height="${height}" draggable="false"
+    <img src="${assets}/${section}-p${page}.webp" width="1200" height="${height}" draggable="false"
       alt="問${index + 1}の問題冊子 ${page}ページ">
     <canvas data-page="${page}" width="1200" height="${height}" aria-hidden="true"></canvas>
   </div>`).join("");

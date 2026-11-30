@@ -1,34 +1,11 @@
-import { pageHeights } from "./paper-images.js";
-export { morning } from "./paper-images.js";
+import { field, group, numbered, essay } from "./paper-fields.js";
+import { morning, pageHeights } from "./paper-images.js";
+import { morning2024, papers2024 } from "./papers-2024.js";
+import { morning2023, papers2023 } from "./papers-2023.js";
 
-export const year = "令和7年度 秋期";
-const names = { am2: "午前Ⅱ", pm1: "午後Ⅰ", pm2: "午後Ⅱ" };
-const base = "https://www.ipa.go.jp/shiken/mondai-kaiotu/nl10bi0000009lh8-att/2025r07a_au_";
-
-export function official(section, type, page) {
-  return `${base}${section}_${type}.pdf${page ? `#page=${page}` : ""}`;
-}
-
-export function sourceLabel(section, number) {
-  return `出典：${year} システム監査技術者試験 ${names[section]} 問${number}`;
-}
-
-const field = (id, label, max, min) => ({ id, label, max, min });
-const group = (label, ...fields) => ({ label, fields });
-const numbered = (number, max) => group(`設問${number}`, field(String(number), `設問${number}の解答`, max));
 const pages = (section, ...numbers) => numbers.map(number => [number, pageHeights[section][number]]);
-const essay = [
-  group("業務概要",
-    { ...field("department", "所属部門"), short: true },
-    { ...field("work", "担当した業務の名称"), short: true },
-    field("overview", "対象システム・業務と自分の役割")),
-  group("論述本文",
-    field("a", "設問ア", 800, 400),
-    field("i", "設問イ", 1400, 700),
-    field("u", "設問ウ", 1400, 700)),
-];
 
-export const papers = {
+const papers = {
   pm1: [
     {
       title: "オープンAPI態勢の監査",
@@ -69,14 +46,27 @@ export const papers = {
       pages: pages("pm2", 4),
       answerPage: 1,
       commentPage: 1,
-      groups: essay,
+      groups: essay(400),
     },
     {
       title: "災害を想定した情報システムの業務継続計画の監査",
       pages: pages("pm2", 6),
       answerPage: 1,
       commentPage: 1,
-      groups: essay,
+      groups: essay(400),
     },
   ],
 };
+
+export const defaultEdition = "2025a";
+const ipaArchive = "https://www.ipa.go.jp/shiken/mondai-kaiotu/";
+
+export const editions = [
+  { id: defaultEdition, label: "令和7年度 秋期", archive: "2025r07", pdfFolder: "nl10bi0000009lh8-att", assets: "assets", overviewPage: 3, morning, papers },
+  { id: "2024a", label: "令和6年度 秋期", archive: "2024r06", pdfFolder: "m42obm000000afqx-att", assets: "assets/2024a", overviewPage: 3, morning: morning2024, papers: papers2024 },
+  { id: "2023a", label: "令和5年度 秋期", archive: "2023r05", pdfFolder: "ps6vr70000010d6y-att", assets: "assets/2023a", overviewPage: 2, morning: morning2023, papers: papers2023 },
+].map(item => ({
+  ...item,
+  archiveUrl: ipaArchive + item.archive + ".html",
+  pdfBase: ipaArchive + item.pdfFolder + "/" + item.archive + "a_au_",
+}));
