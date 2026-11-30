@@ -1,5 +1,8 @@
 import { morning, papers, official, year, sourceLabel } from "./papers.js";
 
+import { problemToolbar, problemPages, bindProblem, bindDivider, calculatorMarkup, bindCalculator, bindFloatingPanel } from "./cbt-tools.js";
+
+const cbtGuide = "https://cbt-s.com/examinee/files/examination/17907371381.pdf";
 const app = document.querySelector("#app");
 const dialog = document.querySelector("#confirm-dialog");
 const letters = ["ア", "イ", "ウ", "エ"];
@@ -66,7 +69,9 @@ function heading(section, description) {
     <h1>${sectionNames[section]}</h1><p>${description}</p></div>`;
 }
 
-function choose(title, message) {
+function choose(title, message, [cancel, confirm] = ["戻る", "確定"]) {
+  dialog.querySelector('[value="cancel"]').textContent = cancel;
+  dialog.querySelector('[value="confirm"]').textContent = confirm;
   dialog.querySelector("#dialog-title").textContent = title;
   dialog.querySelector("#dialog-message").textContent = message;
   dialog.returnValue = "";
@@ -208,7 +213,6 @@ function morningReview(session) {
 
 function afternoonSetup(section) {
   const session = load(section);
-  const paper = papers[section];
   const isPm1 = section === "pm1";
   show(`<div class="narrow screen">${heading(section, isPm1 ? "設問ごとの字数を確認しながら、記述式問題を解きます。" : "業務概要と設問ア・イ・ウを入力して、論述式問題を解きます。")}
     <form class="surface" id="exam-setup">
@@ -217,41 +221,23 @@ function afternoonSetup(section) {
         <label class="option"><input type="radio" name="mode" value="45" checked><span><strong>1問演習 · 45分</strong><small>3問から1問を選択</small></span></label>
         <label class="option"><input type="radio" name="mode" value="90"><span><strong>本番形式 · 90分</strong><small>3問から2問を選択</small></span></label>
       </div></fieldset>` : '<p class="eyebrow">本番形式 · 120分</p>'}
-    <fieldset><legend>問題を選ぶ</legend><p id="select-hint" class="note"></p>
-    <div class="options" id="exam-options"></div></fieldset>
-    <div class="actions"><button class="primary" id="start-pm" type="submit" disabled>演習を始める</button>
+    <p>演習を始めるとタイマーが動き、問題選択画面が開きます。</p>
+    <div class="actions setup-actions"><button class="primary" type="submit">演習を始める</button>
       ${session ? `<button type="button" id="resume-pm">${session.done ? "前回の答案を見る" : "続きから解く"}</button>` : ""}
     </div>
-    <p class="source" id="storage-note">${restoreNote()}</p>
+    <p class="source">${restoreNote()}</p>
     </form></div>`);
   const form = document.querySelector("#exam-setup");
-  let required = 1;
-  let minutes = isPm1 ? 45 : 120;
-  const update = () => {
-    minutes = isPm1 ? Number(form.elements.mode.value) : 120;
-    required = minutes === 90 ? 2 : 1;
-    document.querySelector("#select-hint").textContent = `${paper.length}問から${required}問を選択してください。開始すると残り時間を表示します。`;
-    document.querySelector("#exam-options").innerHTML = paper.map((question, index) =>
-      `<label class="option"><input type="${required === 1 ? "radio" : "checkbox"}" name="question" value="${index}">
-      <span><strong>問${index + 1}</strong><small>${question.title}</small></span></label>`).join("");
-    document.querySelector("#start-pm").disabled = true;
-  };
-  const selected = () => new FormData(form).getAll("question").map(Number);
-  form.onchange = event => {
-    if (event.target.name === "mode") update();
-    document.querySelector("#start-pm").disabled = selected().length !== required;
-  };
   form.onsubmit = async event => {
     event.preventDefault();
-    const questions = selected();
-    if (questions.length !== required) return;
+    const minutes = isPm1 ? Number(form.elements.mode.value) : 120;
     if (session && !await choose("新しい演習を始めますか？", "この科目に保存した前回の答案は新しい演習に置き換わります。")) return;
-    const next = { questions, minutes, deadline: Date.now() + minutes * 60_000, active: questions[0], answers: {}, done: false };
+    const next = { questions: [], minutes, deadline: Date.now() + minutes * 60_000, active: 0, answers: {}, done: false };
     save(section, next);
-    exam(section, next);
+    exam(section, next, examView(), { select: true });
   };
-  document.querySelector("#resume-pm")?.addEventListener("click", () => session.done ? afternoonReview(section, session) : exam(section, session));
-  update();
+  document.querySelector("#resume-pm")?.addEventListener("click", () => session.done
+    ? afternoonReview(section, session) : exam(section, session, examView(), { select: !session.questions.length }));
 }
 
 function characters(value) {
@@ -270,50 +256,125 @@ function answerKey(number, field) {
   return `${number}-${field.id}`;
 }
 
-function answerFields(question, index, answers) {
+function transferBar(target) {
+  return `<div class="transfer" role="group" aria-label="練習用クリップボード">
+    ${[["cut", "カット"], ["copy", "コピー"], ["paste", "ペースト"]].map(([action, label]) =>
+      `<button type="button" data-transfer="${action}" data-target="${target}">${label}</button>`).join("")}
+  </div>`;
+}
+
+function answerFields(question, index, session) {
   return question.groups.map(group => `<fieldset><legend>${group.label}</legend>${group.fields.map(field => {
     const key = answerKey(index, field);
-    const value = answers[key] || "";
+    const value = session.answers[key] || "";
     const status = fieldStatus(field, value);
     const control = field.short ? `<input type="text" value="${escape(value)}"` : `<textarea rows="${field.min ? 8 : 3}"`;
-    return `<div class="field"><label for="answer-${key}">${field.label}</label>${control}
-      id="answer-${key}" data-field="${key}" aria-describedby="count-${key}"
+    return `<div class="field" id="field-${key}">
+      <div class="field-head"><label for="answer-${key}">${field.label}</label>
+      <label class="review-check"><input type="checkbox" data-review="${key}" aria-label="${field.label}を後で見直す" ${session.flags[key] ? "checked" : ""}>見直す</label></div>
+      ${field.short ? "" : transferBar("answer-" + key)}
+      ${control} id="answer-${key}" data-field="${key}" aria-describedby="count-${key}"
       spellcheck="false" autocomplete="off">${field.short ? "" : `\n${escape(value)}</textarea>`}
       <span class="field-count note ${status.warning ? "warning" : ""}" id="count-${key}">${status.text}</span></div>`;
   }).join("")}</fieldset>`).join("");
 }
 
-function exam(section, session, mobileView = "question", zoom = 100) {
+function examView() {
+  return {
+    mobile: "question", zoom: 100, split: 50, inverted: false, scroll: new Map(),
+    calculator: { entry: "0", left: null, op: null, replace: true }, clipboard: "",
+  };
+}
+
+function panelMarkup(id, label, body) {
+  return `<section class="floating-panel" id="${id}" aria-labelledby="${id}-title" hidden>
+    <header class="floating-head"><h2 id="${id}-title">${label}</h2><button type="button" data-close-panel>閉じる</button></header>
+    <div class="floating-body">${body}</div>
+  </section>`;
+}
+
+function showExamDialog(popup, title, body) {
+  popup.innerHTML = `<h2 id="cbt-dialog-title">${title}</h2>${body}`;
+  popup.showModal();
+}
+
+function exam(section, session, view = examView(), { select = false, fieldKey } = {}) {
   if (Date.now() >= session.deadline && !session.done) return finishExam(section, session, true);
+  const paper = papers[section];
   const index = session.active;
-  const question = papers[section][index];
-  show(`<div class="exam">
-    <header class="exam-top"><div><p class="note">${year} · ${subtitles[section]}</p><h1>${sectionNames[section]} · ${session.minutes}分</h1></div>
-    <div class="exam-tools"><span class="note" id="time-label">残り時間</span><span class="timer" role="timer" aria-labelledby="time-label"></span>
-    <button id="leave-pm">メニュー</button><button class="primary" id="submit-pm">解答を終了</button></div></header>
-    <nav class="exam-tabs" aria-label="選択した問題">${session.questions.map(questionIndex => `
-      <button data-exam-question="${questionIndex}" aria-pressed="${questionIndex === index}">問${questionIndex + 1}</button>`).join("")}
-      <span class="note" id="draft-status">${storageFailed ? restoreNote() : "この端末に自動保存"}</span></nav>
+  const question = paper[index];
+  const required = session.minutes === 90 ? 2 : 1;
+  const reviewed = session.flags ||= {};
+  const fields = question.groups.flatMap(group => group.fields);
+
+  show(`<div class="exam cbt-workspace ${view.inverted ? "cbt-inverted" : ""}">
+    <header class="exam-top">
+      <div><p class="note">${year} · ${subtitles[section]} · ${session.minutes}分</p><h1>${sectionNames[section]} CBT演習</h1></div>
+      <div class="exam-tools">
+        <span class="note" id="time-label">残り時間</span><span class="timer" role="timer" aria-labelledby="time-label"></span>
+        <button type="button" id="problem-select">問題選択</button>
+        <button type="button" id="memo-toggle" aria-controls="memo-panel" aria-expanded="false">メモ</button>
+        <button type="button" id="cbt-help">注意事項</button>
+        <button type="button" id="invert" aria-pressed="${view.inverted}">白黒反転</button>
+        <button type="button" class="primary" id="submit-pm">試験終了</button>
+      </div>
+    </header>
+    <div class="cbt-position">
+      <span><strong>問${index + 1}</strong> / ${paper.length}問</span>
+      <span class="note" id="selection-status">${session.questions.length ? "解答対象 " + session.questions.map(id => `問${id + 1}`).join("・") : "解答対象が未確定"}</span>
+      <span class="note draft-status" id="draft-status">${storageFailed ? restoreNote() : "この端末に自動保存"}</span>
+    </div>
     <div class="mobile-tabs" aria-label="表示切替">
-      <button data-view-select="question" aria-pressed="${mobileView === "question"}">問題文</button>
-      <button data-view-select="answer" aria-pressed="${mobileView === "answer"}">解答用紙</button></div>
-    <div class="exam-columns" data-view="${mobileView}">
+      <button type="button" data-view-select="question" aria-pressed="${view.mobile === "question"}">問題文</button>
+      <button type="button" data-view-select="answer" aria-pressed="${view.mobile === "answer"}">解答用紙</button>
+    </div>
+    <div class="exam-columns" data-view="${view.mobile}" style="--split: ${view.split}%">
       <section class="pane question-pane" aria-labelledby="question-pane-title">
-        <header class="pane-head"><h2 id="question-pane-title">問題文 · 問${index + 1}</h2>
-          <button id="zoom">問題文の拡大 ${zoom}%</button></header>
-        <div class="pane-body" id="problem-content" tabindex="0" style="--zoom: ${zoom}%">
-        ${question.pages.map(([page, height]) => `<img class="exam-page" src="assets/${section}-p${page}.webp"
-          width="1200" height="${height}" alt="問${index + 1}の問題冊子 ${page}ページ">`).join("")}
-        ${section === "pm2" ? `<p class="source">${external(official(section, "qs", 3), "IPA 業務概要の記入方法")}</p>` : ""}
-        <p class="source">${source(section, index + 1)} · 問題冊子から該当ページを切り出して掲載</p>
+        <header class="pane-head"><h2 id="question-pane-title">問題文 · 問${index + 1}</h2></header>
+        ${problemToolbar(view.zoom)}
+        <div class="pane-body" id="problem-content" tabindex="0" style="--zoom: ${view.zoom}%">
+          ${problemPages(section, index, question.pages)}
+          ${section === "pm2" ? `<p class="source">${external(official(section, "qs", 3), "IPA 業務概要の記入方法")}</p>` : ""}
+          <p class="source">${source(section, index + 1)} · 問題冊子から該当ページを切り出して掲載</p>
         </div>
       </section>
+      <div class="splitter" role="separator" tabindex="0" aria-label="問題文と解答用紙の表示幅"
+        aria-orientation="vertical" aria-valuemin="25" aria-valuemax="75" aria-valuenow="${view.split}"></div>
       <section class="pane answer-pane" aria-labelledby="answer-pane-title">
         <header class="pane-head"><h2 id="answer-pane-title">解答用紙 · 問${index + 1}</h2><span class="note">改行を除いて計数</span></header>
-        <div class="pane-body">${section === "pm2" ? '<p class="note essay-note">業務概要は練習用の入力欄です。</p>' : ""}${answerFields(question, index, session.answers)}</div>
+        <div class="pane-body" id="answer-content" tabindex="0">
+          ${section === "pm2" ? '<p class="note essay-note">業務概要は練習用の入力欄です。</p>' : ""}
+          ${answerFields(question, index, session)}
+        </div>
       </section>
-    </div></div>`);
-  const timer = app.querySelector(".timer");
+    </div>
+    <footer class="cbt-footer">
+      <div class="actions"><button type="button" id="answer-status">解答状況</button>
+        <button type="button" id="calculator-toggle" aria-controls="calculator-panel" aria-expanded="false">電卓</button>
+        <a class="button" href="#problem/${section}/${index}" id="separate-problem">問題（別画面）</a></div>
+      <div class="actions"><button type="button" id="review-question">後で見直す</button>
+        <button type="button" id="previous-pm" ${index === 0 ? "disabled" : ""}>前の問題</button>
+        <button type="button" id="next-pm" ${index === paper.length - 1 ? "disabled" : ""}>次の問題</button>
+        <button type="button" id="leave-pm">メニュー</button></div>
+    </footer>
+    <dialog id="cbt-dialog" aria-labelledby="cbt-dialog-title"></dialog>
+    ${panelMarkup("memo-panel", "メモ", `<div class="memo-toolbar">${transferBar("memo-input")}
+      <label class="review-check"><input type="checkbox" id="memo-transparent">半透明</label></div>
+      <div class="memo-find"><label for="memo-search">検索</label><input id="memo-search" type="text" autocomplete="off">
+      <button type="button" data-find="-1">前へ</button><button type="button" data-find="1">次へ</button>
+      <output id="find-status" aria-live="polite"></output></div>
+      <label class="visually-hidden" for="memo-input">メモの内容</label><textarea id="memo-input" rows="8" data-panel-focus></textarea>`)}
+    ${panelMarkup("calculator-panel", "電卓", `<div tabindex="-1" data-panel-focus>${calculatorMarkup()}</div>`)}
+    <span class="visually-hidden" id="transfer-status" role="status"></span>
+  </div>`);
+
+  const root = app.querySelector(".exam");
+  const get = selector => root.querySelector(selector);
+  const persist = () => {
+    save(section, session);
+    if (storageFailed) get("#draft-status").textContent = restoreNote();
+  };
+  const timer = get(".timer");
   const tick = () => {
     const remaining = Math.max(0, Math.ceil((session.deadline - Date.now()) / 1000));
     const hours = Math.floor(remaining / 3600);
@@ -328,14 +389,161 @@ function exam(section, session, mobileView = "question", zoom = 100) {
   screenCleanup = () => {
     clearInterval(interval);
     document.removeEventListener("visibilitychange", tick);
+    view.scroll.set(index, [get("#problem-content").scrollTop, get("#answer-content").scrollTop]);
   };
   tick();
   if (session.done) return;
 
-  for (const field of question.groups.flatMap(group => group.fields)) {
+  const positions = view.scroll.get(index);
+  if (positions) {
+    get("#problem-content").scrollTop = positions[0];
+    get("#answer-content").scrollTop = positions[1];
+  }
+  const marks = session.marks ||= {};
+  bindProblem(root, marks, persist, value => { view.zoom = value; });
+  const columns = get(".exam-columns");
+  bindDivider(columns, value => { view.split = value; });
+  const showPane = pane => {
+    view.mobile = pane;
+    columns.dataset.view = pane;
+    root.querySelectorAll("[data-view-select]").forEach(button =>
+      button.setAttribute("aria-pressed", button.dataset.viewSelect === pane));
+  };
+  root.querySelectorAll("[data-view-select]").forEach(button => {
+    button.onclick = () => showPane(button.dataset.viewSelect);
+  });
+  get("#invert").onclick = event => {
+    view.inverted = !view.inverted;
+    root.classList.toggle("cbt-inverted", view.inverted);
+    event.currentTarget.setAttribute("aria-pressed", view.inverted);
+  };
+  get("#separate-problem").onclick = event => {
+    event.preventDefault();
+    const url = new URL(event.currentTarget.href);
+    if (view.inverted) url.hash += "/inverted";
+    window.open(url.href, "_blank", "noopener,popup,width=840,height=900");
+  };
+
+  const popup = get("#cbt-dialog");
+  const changeQuestion = (selected, key) => {
+    if (key && selected === index) {
+      popup.close();
+      showPane("answer");
+      const input = get(`#answer-${key}`);
+      input.focus({ preventScroll: true });
+      input.closest(".field").scrollIntoView({ block: "nearest" });
+      return;
+    }
+    if (selected === index) return;
+    session.active = selected;
+    if (key) view.mobile = "answer";
+    persist();
+    exam(section, session, view, { fieldKey: key });
+  };
+
+  const openSelection = () => {
+    showExamDialog(popup, "問題選択", `<form id="select-questions">
+      <p>${paper.length}問から${required}問を選び、「選択」で確定してください。試験終了まで選び直せます。</p>
+      <p id="select-count" class="note" role="status"></p>
+      <div class="options">${paper.map((item, id) => `<label class="option">
+        <input type="${required === 1 ? "radio" : "checkbox"}" name="question" value="${id}" ${session.questions.includes(id) ? "checked" : ""}>
+        <span><strong>問${id + 1}</strong><small>${item.title}</small></span></label>`).join("")}</div>
+      <div class="actions end"><button type="button" id="cancel-select">閉じる</button><button class="primary" type="submit">選択</button></div></form>`);
+    const form = popup.querySelector("form");
+    const choices = () => new FormData(form).getAll("question").map(Number);
+    const update = () => {
+      const count = choices().length;
+      popup.querySelector("#select-count").textContent = `選択中 ${count} / ${required}問${count > required ? "（選択数を超えています）" : ""}`;
+      form.querySelector('[type="submit"]').disabled = count !== required;
+    };
+    form.onchange = update;
+    popup.querySelector("#cancel-select").onclick = () => popup.close();
+    form.onsubmit = event => {
+      event.preventDefault();
+      const selected = choices();
+      if (selected.length !== required || session.done) return;
+      session.questions = selected;
+      popup.close();
+      persist();
+      if (!selected.includes(index)) changeQuestion(selected[0]);
+      else get("#selection-status").textContent = "解答対象 " + selected.map(id => `問${id + 1}`).join("・");
+    };
+    update();
+  };
+  get("#problem-select").onclick = openSelection;
+  get("#previous-pm").onclick = () => changeQuestion(index - 1);
+  get("#next-pm").onclick = () => changeQuestion(index + 1);
+
+  get("#answer-status").onclick = () => {
+    const activeKey = view.activeField;
+    showExamDialog(popup, "解答状況", `<div class="status-list">${paper.map((item, id) => `<section>
+      <h3>問${id + 1} <small>${session.questions.includes(id) ? "解答対象" : "選択外"}${id === index ? " · 表示中" : ""}</small></h3>
+      <div class="status-fields">${item.groups.flatMap(group => group.fields.map(field => {
+        const key = answerKey(id, field);
+        const answered = Boolean(session.answers[key]?.trim());
+        const flagged = Boolean(reviewed[key]);
+        const active = id === index && key === activeKey;
+        return `<button type="button" data-jump="${key}" data-question="${id}"
+          class="${answered ? "has-answer" : ""} ${flagged ? "is-flagged" : ""}" ${active ? 'aria-current="true"' : ""}>
+          <strong>${field.label}</strong><small>${answered ? "解答済み" : "未解答"}${flagged ? " · 見直し" : ""}${active ? " · 解答中" : ""}</small></button>`;
+      })).join("")}</div></section>`).join("")}</div>
+      <form method="dialog" class="actions end"><button>閉じる</button></form>`);
+    popup.querySelectorAll("[data-jump]").forEach(button => {
+      button.onclick = () => changeQuestion(Number(button.dataset.question), button.dataset.jump);
+    });
+  };
+
+  get("#cbt-help").onclick = () => showExamDialog(popup, "注意事項", `
+    <ul class="cbt-help-list">
+      <li>問題選択で解答対象を確定します。試験終了後の振り返りには、確定した問題が表示されます。</li>
+      <li>解答状況から設問に直接移動できます。迷った設問は「見直す」にチェックします。</li>
+      <li>問題文はスライダーで拡大でき、左右の境目をドラッグして表示幅を変えられます。</li>
+      <li>解答欄とメモのカット・コピー・ペーストボタンは、演習画面内で内容を共有します。</li>
+      <li>残り時間がなくなると演習は自動で終了します。</li>
+    </ul>
+    <p>${external(cbtGuide, "CBT-Solutionsの試験画面操作説明（PDF）")}</p>
+    <form method="dialog" class="actions end"><button>閉じる</button></form>`);
+  get("#leave-pm").onclick = async () => {
+    if (await choose("メニューへ戻りますか？", "答案は保存され、残り時間の経過は続きます。") && !session.done) afternoonSetup(section);
+  };
+  get("#submit-pm").onclick = async () => {
+    const incomplete = session.questions.flatMap(id => paper[id].groups.flatMap(group => group.fields)
+      .filter(field => characters(session.answers[answerKey(id, field)] || "").length < (field.min || 1))).length;
+    const message = session.questions.length !== required ? "解答対象が確定していません。問題選択から確定できます。このまま終了しますか？"
+      : incomplete ? `未入力または下限字数に達していない欄が${incomplete}件あります。`
+      : "現在の答案を保存して、振り返り画面を表示します。";
+    if (await choose("試験を終了しますか？", message, ["いいえ", "はい"]) && !session.done) finishExam(section, session, false);
+  };
+
+  const markQuestion = get("#review-question");
+  const syncReviewButton = () => {
+    const all = fields.every(field => reviewed[answerKey(index, field)]);
+    markQuestion.setAttribute("aria-pressed", all);
+    markQuestion.textContent = all ? "見直しを解除" : "後で見直す";
+  };
+  syncReviewButton();
+  markQuestion.onclick = () => {
+    const mark = markQuestion.getAttribute("aria-pressed") !== "true";
+    root.querySelectorAll("[data-review]").forEach(input => {
+      input.checked = mark;
+      reviewed[input.dataset.review] = mark;
+    });
+    persist();
+    syncReviewButton();
+  };
+  root.querySelectorAll("[data-review]").forEach(input => {
+    input.onchange = () => {
+      reviewed[input.dataset.review] = input.checked;
+      persist();
+      syncReviewButton();
+    };
+  });
+
+  for (const field of fields) {
     const key = answerKey(index, field);
-    const input = document.querySelector(`#answer-${key}`);
-    const counter = document.querySelector(`#count-${key}`);
+    const input = get(`#answer-${key}`);
+    const counter = get(`#count-${key}`);
+    input.onfocus = () => { view.activeField = key; };
     const storeAnswer = isComposing => {
       if (session.done || Date.now() >= session.deadline) return;
       if (!isComposing && field.max) {
@@ -353,46 +561,90 @@ function exam(section, session, mobileView = "question", zoom = 100) {
       const status = fieldStatus(field, input.value);
       counter.textContent = status.text;
       counter.classList.toggle("warning", Boolean(status.warning));
-      if (isComposing) return;
-      session.answers[key] = input.value;
-      save(section, session);
-      if (storageFailed) document.querySelector("#draft-status").textContent = restoreNote();
+      if (!isComposing) {
+        session.answers[key] = input.value;
+        persist();
+      }
     };
-    input.addEventListener("input", event => storeAnswer(event.isComposing));
-    input.addEventListener("compositionend", () => storeAnswer(false));
+    input.oninput = event => storeAnswer(event.isComposing);
+    input.oncompositionend = () => storeAnswer(false);
   }
 
-  app.querySelectorAll("[data-exam-question]").forEach(button => {
+  const memo = get("#memo-input");
+  memo.value = session.memo || "";
+  memo.oninput = event => {
+    if (event.isComposing) return;
+    session.memo = memo.value;
+    persist();
+  };
+  memo.oncompositionend = () => { session.memo = memo.value; persist(); };
+  const memoPanel = get("#memo-panel");
+  const transparent = get("#memo-transparent");
+  transparent.checked = Boolean(view.transparentMemo);
+  memoPanel.classList.toggle("see-through", transparent.checked);
+  transparent.onchange = () => {
+    view.transparentMemo = transparent.checked;
+    memoPanel.classList.toggle("see-through", transparent.checked);
+  };
+  const findStatus = get("#find-status");
+  const search = get("#memo-search");
+  const find = direction => {
+    const term = search.value;
+    const matches = [];
+    if (term) for (let start = memo.value.indexOf(term); start !== -1; start = memo.value.indexOf(term, start + term.length)) matches.push(start);
+    if (!matches.length) {
+      findStatus.value = term ? "一致なし" : "";
+      return;
+    }
+    const offset = direction === 1 ? matches.findIndex(start => start >= memo.selectionEnd) : matches.findLastIndex(start => start < memo.selectionStart);
+    const current = offset === -1 ? (direction === 1 ? 0 : matches.length - 1) : offset;
+    memo.focus();
+    memo.setSelectionRange(matches[current], matches[current] + term.length);
+    findStatus.value = `${current + 1} / ${matches.length}件`;
+  };
+  search.oninput = () => { findStatus.value = ""; };
+  search.onkeydown = event => { if (event.key === "Enter") find(event.shiftKey ? -1 : 1); };
+  root.querySelectorAll("[data-find]").forEach(button => { button.onclick = () => find(Number(button.dataset.find)); });
+  bindFloatingPanel(memoPanel, get("#memo-toggle"));
+  bindCalculator(get("#calculator-panel"), view.calculator);
+  bindFloatingPanel(get("#calculator-panel"), get("#calculator-toggle"));
+  root.querySelectorAll("[data-transfer]").forEach(button => {
+    button.onmousedown = event => event.preventDefault();
     button.onclick = () => {
-      const selected = Number(button.dataset.examQuestion);
-      if (selected === index) return;
-      session.active = selected;
-      save(section, session);
-      exam(section, session, mobileView, zoom);
-      app.querySelector(`[data-exam-question="${selected}"]`).focus();
+      const input = get("#" + button.dataset.target);
+      const { selectionStart: start, selectionEnd: end } = input;
+      const action = button.dataset.transfer;
+      const selected = input.value.slice(start, end);
+      if (action !== "paste" && selected) view.clipboard = selected;
+      if (action === "cut" && selected || action === "paste" && view.clipboard) {
+        input.setRangeText(action === "paste" ? view.clipboard : "", start, end, "end");
+        input.dispatchEvent(new Event("input"));
+      }
+      input.focus({ preventScroll: true });
+      get("#transfer-status").textContent = action === "paste" ? (view.clipboard ? "貼り付けました" : "貼り付ける内容がありません")
+        : selected ? "演習画面内のクリップボードに保存しました" : "文字を選択してください";
     };
   });
-  app.querySelectorAll("[data-view-select]").forEach(button => {
-    button.onclick = () => {
-      mobileView = button.dataset.viewSelect;
-      app.querySelector(".exam-columns").dataset.view = mobileView;
-      app.querySelectorAll("[data-view-select]").forEach(toggle => toggle.setAttribute("aria-pressed", toggle === button));
-    };
-  });
-  document.querySelector("#zoom").onclick = event => {
-    zoom = zoom === 160 ? 100 : zoom + 30;
-    document.querySelector("#problem-content").style.setProperty("--zoom", `${zoom}%`);
-    event.currentTarget.textContent = `問題文の拡大 ${zoom}%`;
-  };
-  document.querySelector("#leave-pm").onclick = async () => {
-    if (await choose("メニューへ戻りますか？", "答案は保存され、残り時間の経過は続きます。") && !session.done) afternoonSetup(section);
-  };
-  document.querySelector("#submit-pm").onclick = async () => {
-    const incomplete = session.questions.flatMap(id => papers[section][id].groups.flatMap(group => group.fields)
-      .filter(field => characters(session.answers[answerKey(id, field)] || "").length < (field.min || 1))).length;
-    const message = incomplete ? `未入力または下限字数に達していない欄が${incomplete}件あります。` : "現在の答案を保存して、振り返り画面を表示します。";
-    if (await choose("解答を終了しますか？", message) && !session.done) finishExam(section, session, false);
-  };
+  if (fieldKey) {
+    const input = get(`#answer-${fieldKey}`);
+    input.focus({ preventScroll: true });
+    input.closest(".field").scrollIntoView({ block: "nearest" });
+  }
+  if (select) openSelection();
+}
+
+function problemReader(section, index, inverted) {
+  const question = papers[section]?.[index];
+  if (!question) return home();
+  show(`<div class="problem-reader cbt-workspace ${inverted ? "cbt-inverted" : ""}">
+    <header class="exam-top"><h1>${sectionNames[section]} · 問${index + 1} 問題文</h1></header>
+    ${problemToolbar(100)}
+    <div class="pane-body" id="problem-content" tabindex="0" style="--zoom: 100%">
+      ${problemPages(section, index, question.pages)}
+      <p class="source">${source(section, index + 1)} · 問題冊子から該当ページを切り出して掲載</p>
+    </div>
+  </div>`);
+  bindProblem(app.querySelector(".problem-reader"), {}, () => {});
 }
 
 function finishExam(section, session, expired) {
@@ -409,6 +661,7 @@ function afternoonReview(section, session) {
   show(`<div class="wrap screen">${heading(section, session.expired ? "制限時間に達したため、保存済みの答案を表示しています。" : "演習を終了しました。自分の答案とIPAの資料を照らし合わせて確認できます。")}
     <div class="review-panel">
       <section class="surface"><h2>あなたの答案</h2>
+      ${session.questions.length ? "" : "<p>解答対象が確定していませんでした。</p>"}
       ${session.questions.map(index => `<h3>問${index + 1} · ${paper[index].title}</h3>
         ${paper[index].groups.flatMap(group => group.fields.map(field => {
           const value = session.answers[answerKey(index, field)] || "";
@@ -418,7 +671,7 @@ function afternoonReview(section, session) {
         })).join("")}
       `).join("")}</section>
       <aside class="surface"><h2>IPAの公表資料</h2><div class="review-links">
-      ${session.questions.map(index => `<section><h3>問${index + 1}</h3><p>
+      ${(session.questions.length ? session.questions : paper.map((_, id) => id)).map(index => `<section><h3>問${index + 1}</h3><p>
         ${external(official(section, "ans", paper[index].answerPage), section === "pm1" ? "解答例・出題趣旨" : "出題趣旨")} ·
         ${external(official(section, "cmnt", paper[index].commentPage), "採点講評")}</p>
         <p>${external(official(section, "qs", paper[index].pages[0][0]), "問題冊子")}</p></section>`).join("")}
@@ -434,6 +687,8 @@ function route() {
     else link.removeAttribute("aria-current");
     link.onclick = () => { if (link.hash === location.hash) route(); };
   });
+  const reader = /^problem\/(pm[12])\/([0-2])(\/inverted)?$/.exec(section);
+  if (reader) return problemReader(reader[1], Number(reader[2]), Boolean(reader[3]));
   if (section === "am2") morningSetup();
   else if (section === "pm1" || section === "pm2") afternoonSetup(section);
   else home();
