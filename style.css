@@ -287,3 +287,22 @@ dialog p { margin: .55rem 0 1rem; }
   .header-controls { width: 100%; justify-content: space-between; gap: .3rem; flex-wrap: wrap; }
   .site-header nav a { padding-inline: .45rem; }
 }
+
+.review-switch { margin-bottom: .85rem; }
+.review-switch [aria-pressed="true"] { color: #fff; background: var(--green); border-color: var(--green); }
+.comparison-item { padding-block: .85rem; border-top: 1px solid var(--line); }
+.comparison-item h3 { font-size: 1rem; margin-bottom: .45rem; }
+.comparison-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .7rem; }
+.comparison-cell { padding: .75rem .85rem; border: 1px solid var(--line); border-radius: 8px; min-width: 0; }
+.comparison-reference { background: var(--soft); }
+.comparison-cell h4 { margin: 0 0 .35rem; font-size: .9rem; color: var(--green); }
+.comparison-cell p { overflow-wrap: anywhere; }
+.comparison-label { display: flex; justify-content: space-between; gap: .4rem; }
+.comparison-answer { white-space: pre-wrap; }
+.comparison-comment { margin-top: .65rem; padding-top: .6rem; border-top: 1px solid var(--line); }
+.comparison-sources { padding-top: .65rem; border-top: 1px solid var(--line); }
+.comparison-sources .actions { margin-top: .3rem; gap: .35rem 1rem; }
+
+@media (max-width: 620px) {
+  .comparison-grid { grid-template-columns: 1fr; gap: .4rem; }
+}

@@ -1,4 +1,5 @@
 import { defaultEdition, editions } from "./papers.js";
+import { pm1References } from "./pm1-review.js";
 
 import { problemToolbar, problemPages, bindProblem, bindDivider, calculatorMarkup, bindCalculator, bindFloatingPanel } from "./cbt-tools.js?v=2";
 
@@ -673,7 +674,60 @@ function finishExam(section, session, expired) {
   afternoonReview(section, session);
 }
 
+function pm1Review(session) {
+  const questions = session.questions;
+  const description = session.expired ? "制限時間に達しました。確定した問題の答案を確認できます。" : "設問ごとに答案とIPAの解答例・採点講評の要点を見比べられます。";
+  show(`<div class="wrap screen">${heading("pm1", description)}
+    ${questions.length > 1 ? `<div class="actions review-switch" role="group" aria-label="振り返る問題">
+      ${questions.map(index => `<button type="button" data-review-question="${index}" aria-pressed="false">問${index + 1}</button>`).join("")}
+    </div>` : ""}
+    <div id="pm1-review-question">${questions.length ? "" : '<p class="surface">解答対象が確定していませんでした。</p>'}</div>
+    <button id="back-pm">科目メニューに戻る</button></div>`);
+
+  const renderQuestion = index => {
+    const question = edition.papers.pm1[index];
+    const reference = pm1References[edition.id][index];
+    const fields = question.groups.flatMap(group => group.fields);
+    app.querySelectorAll("[data-review-question]").forEach(button => {
+      button.setAttribute("aria-pressed", Number(button.dataset.reviewQuestion) === index);
+    });
+    document.querySelector("#pm1-review-question").innerHTML = `<section class="surface comparison" aria-labelledby="pm1-review-title">
+      <header><h2 id="pm1-review-title">問${index + 1} · ${question.title}</h2></header>
+      ${fields.map(field => {
+        const value = session.answers[answerKey(index, field)] || "";
+        const comment = reference.comments[field.id];
+        const note = reference.notes?.[field.id];
+        return `<article class="comparison-item"><h3>${field.label}</h3>
+          <div class="comparison-grid">
+            <div class="comparison-cell"><div class="comparison-label"><h4>あなたの答案</h4><span class="note">${fieldStatus(field, value).text}</span></div>
+              <p class="comparison-answer">${value ? escape(value) : "未入力"}</p></div>
+            <div class="comparison-cell comparison-reference"><h4>IPA解答例の要点</h4>
+              <p>${escape(reference.answers[field.id])}</p>
+              ${note ? `<p class="note">${escape(note)}</p>` : ""}
+              ${comment ? `<div class="comparison-comment"><h4>採点講評の要点</h4><p>${escape(comment)}</p></div>` : ""}
+            </div>
+          </div></article>`;
+      }).join("")}
+      <footer class="comparison-sources">
+        <p class="note">出典：${edition.label} システム監査技術者試験 午後Ⅰ 問${index + 1}。画面内は要約です。</p>
+        <div class="actions">
+          ${external(official("pm1", "ans", question.answerPage), "IPA 解答例の原文（PDF）")}
+          ${external(official("pm1", "cmnt", question.commentPage), "IPA 採点講評の原文（PDF）")}
+          ${external(official("pm1", "qs", question.pages[0][0]), "IPA 問題冊子（PDF）")}
+        </div>
+      </footer>
+    </section>`;
+  };
+
+  app.querySelectorAll("[data-review-question]").forEach(button => {
+    button.onclick = () => renderQuestion(Number(button.dataset.reviewQuestion));
+  });
+  if (questions.length) renderQuestion(questions[0]);
+  document.querySelector("#back-pm").onclick = () => afternoonSetup("pm1");
+}
+
 function afternoonReview(section, session) {
+  if (section === "pm1") return pm1Review(session);
   const paper = edition.papers[section];
   show(`<div class="wrap screen">${heading(section, session.expired ? "制限時間に達したため、保存済みの答案を表示しています。" : "演習を終了しました。自分の答案とIPAの資料を照らし合わせて確認できます。")}
     <div class="review-panel">
@@ -689,7 +743,7 @@ function afternoonReview(section, session) {
       `).join("")}</section>
       <aside class="surface"><h2>IPAの公表資料</h2><div class="review-links">
       ${(session.questions.length ? session.questions : paper.map((_, id) => id)).map(index => `<section><h3>問${index + 1}</h3><p>
-        ${external(official(section, "ans", paper[index].answerPage), section === "pm1" ? "解答例・出題趣旨" : "出題趣旨")} ·
+        ${external(official(section, "ans", paper[index].answerPage), "出題趣旨")} ·
         ${external(official(section, "cmnt", paper[index].commentPage), "採点講評")}</p>
         <p>${external(official(section, "qs", paper[index].pages[0][0]), "問題冊子")}</p></section>`).join("")}
       </div><p class="source">PDFが別タブで開きます。</p></aside>
