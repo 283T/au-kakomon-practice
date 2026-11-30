@@ -299,7 +299,6 @@ dialog p { margin: .55rem 0 1rem; }
 .comparison-cell p { overflow-wrap: anywhere; }
 .comparison-label { display: flex; justify-content: space-between; gap: .4rem; }
 .comparison-answer { white-space: pre-wrap; }
-.comparison-comment { margin-top: .65rem; padding-top: .6rem; border-top: 1px solid var(--line); }
 .comparison-sources { padding-top: .65rem; border-top: 1px solid var(--line); }
 .comparison-sources .actions { margin-top: .3rem; gap: .35rem 1rem; }
 

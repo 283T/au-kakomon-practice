@@ -1,5 +1,5 @@
 import { defaultEdition, editions } from "./papers.js";
-import { pm1References } from "./pm1-review.js";
+import { pm1References } from "./pm1-review.js?v=2";
 
 import { problemToolbar, problemPages, bindProblem, bindDivider, calculatorMarkup, bindCalculator, bindFloatingPanel } from "./cbt-tools.js?v=2";
 
@@ -676,7 +676,7 @@ function finishExam(section, session, expired) {
 
 function pm1Review(session) {
   const questions = session.questions;
-  const description = session.expired ? "制限時間に達しました。確定した問題の答案を確認できます。" : "設問ごとに答案とIPAの解答例・採点講評の要点を見比べられます。";
+  const description = session.expired ? "制限時間に達しました。確定した問題の答案を確認できます。" : "設問ごとに答案とIPAの「解答例・解答の要点」を見比べられます。";
   show(`<div class="wrap screen">${heading("pm1", description)}
     ${questions.length > 1 ? `<div class="actions review-switch" role="group" aria-label="振り返る問題">
       ${questions.map(index => `<button type="button" data-review-question="${index}" aria-pressed="false">問${index + 1}</button>`).join("")}
@@ -695,24 +695,22 @@ function pm1Review(session) {
       <header><h2 id="pm1-review-title">問${index + 1} · ${question.title}</h2></header>
       ${fields.map(field => {
         const value = session.answers[answerKey(index, field)] || "";
-        const comment = reference.comments[field.id];
         const note = reference.notes?.[field.id];
         return `<article class="comparison-item"><h3>${field.label}</h3>
           <div class="comparison-grid">
             <div class="comparison-cell"><div class="comparison-label"><h4>あなたの答案</h4><span class="note">${fieldStatus(field, value).text}</span></div>
               <p class="comparison-answer">${value ? escape(value) : "未入力"}</p></div>
-            <div class="comparison-cell comparison-reference"><h4>IPA解答例の要点</h4>
+            <div class="comparison-cell comparison-reference"><h4>IPAの解答例・解答の要点</h4>
               <p>${escape(reference.answers[field.id])}</p>
               ${note ? `<p class="note">${escape(note)}</p>` : ""}
-              ${comment ? `<div class="comparison-comment"><h4>採点講評の要点</h4><p>${escape(comment)}</p></div>` : ""}
             </div>
           </div></article>`;
       }).join("")}
       <footer class="comparison-sources">
-        <p class="note">出典：${edition.label} システム監査技術者試験 午後Ⅰ 問${index + 1}。画面内は要約です。</p>
+        <p class="note">出典：${edition.label} システム監査技術者試験 午後Ⅰ 問${index + 1}</p>
         <div class="actions">
-          ${external(official("pm1", "ans", question.answerPage), "IPA 解答例の原文（PDF）")}
-          ${external(official("pm1", "cmnt", question.commentPage), "IPA 採点講評の原文（PDF）")}
+          ${external(official("pm1", "ans", question.answerPage), "IPA 解答例・出題趣旨（PDF）")}
+          ${external(official("pm1", "cmnt", question.commentPage), "IPA 採点講評（PDF）")}
           ${external(official("pm1", "qs", question.pages[0][0]), "IPA 問題冊子（PDF）")}
         </div>
       </footer>
