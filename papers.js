@@ -2,6 +2,7 @@ import { field, group, numbered, essay } from "./paper-fields.js";
 import { morning, pageHeights } from "./paper-images.js";
 import { morning2024, papers2024 } from "./papers-2024.js";
 import { morning2023, papers2023 } from "./papers-2023.js";
+import { morning2022, papers2022, morning2021, papers2021, morning2020, papers2020 } from "./papers-2020-2022.js";
 
 const pages = (section, ...numbers) => numbers.map(number => [number, pageHeights[section][number]]);
 
@@ -65,8 +66,11 @@ export const editions = [
   { id: defaultEdition, label: "令和7年度 秋期", archive: "2025r07", pdfFolder: "nl10bi0000009lh8-att", assets: "assets", overviewPage: 3, morning, papers },
   { id: "2024a", label: "令和6年度 秋期", archive: "2024r06", pdfFolder: "m42obm000000afqx-att", assets: "assets/2024a", overviewPage: 3, morning: morning2024, papers: papers2024 },
   { id: "2023a", label: "令和5年度 秋期", archive: "2023r05", pdfFolder: "ps6vr70000010d6y-att", assets: "assets/2023a", overviewPage: 2, morning: morning2023, papers: papers2023 },
+  { id: "2022a", label: "令和4年度 秋期", archive: "2022r04", pdfFolder: "gmcbt80000008smf-att", assets: "assets/2022a", overviewPage: 2, morning: morning2022, papers: papers2022 },
+  { id: "2021a", label: "令和3年度 秋期", archive: "2021r03", pdfFolder: "gmcbt8000000apad-att", assets: "assets/2021a", overviewPage: 2, morning: morning2021, papers: papers2021 },
+  { id: "2020o", label: "令和2年度 10月", archive: "2020r02", pdfFolder: "gmcbt8000000d05l-att", assets: "assets/2020o", overviewPage: 2, morning: morning2020, papers: papers2020 },
 ].map(item => ({
   ...item,
   archiveUrl: ipaArchive + item.archive + ".html",
-  pdfBase: ipaArchive + item.pdfFolder + "/" + item.archive + "a_au_",
+  pdfBase: ipaArchive + item.pdfFolder + "/" + item.archive + item.id.at(-1) + "_au_",
 }));
