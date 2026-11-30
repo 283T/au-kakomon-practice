@@ -1,7 +1,4 @@
-import { field, group, numbered, essay, scanPages } from "./paper-fields.js";
-
-const question = (title, pages, groups, answerPage = 1) => ({ title, pages, groups, answerPage, commentPage: 1 });
-const numberedFields = (...limits) => limits.map((limit, index) => numbered(index + 1, limit));
+import { field, group, numbered, essay, scanPages, question, numberedFields } from "./paper-fields.js?v=2";
 
 export const morning2022 = [
   { number: 1, answer: 0, width: 1207, height: 390 },

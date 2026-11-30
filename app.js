@@ -1,5 +1,5 @@
-import { defaultEdition, editions } from "./papers.js?v=2";
-import { pm1References } from "./pm1-review.js?v=3";
+import { defaultEdition, editions } from "./papers.js?v=3";
+import { pm1References } from "./pm1-review.js?v=4";
 
 import { problemToolbar, problemPages, bindProblem, bindDivider, calculatorMarkup, bindCalculator, bindFloatingPanel } from "./cbt-tools.js?v=2";
 
