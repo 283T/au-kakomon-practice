@@ -1,18 +1,18 @@
 const markerColors = { red: "#e34e60", blue: "#4594ef", yellow: "#ffd627" };
 
-export function problemToolbar(zoom) {
+export function problemToolbar(zoom, id) {
   return `<div class="problem-tools" aria-label="問題文の表示とマーカー">
-    <label for="problem-zoom">拡大・縮小</label>
-    <input id="problem-zoom" type="range" min="70" max="210" step="5" value="${zoom}">
-    <output id="zoom-value" for="problem-zoom">${zoom}%</output>
+    <label for="${id}-zoom">拡大・縮小</label>
+    <input id="${id}-zoom" data-problem-zoom type="range" min="70" max="210" step="5" value="${zoom}">
+    <output class="zoom-value" for="${id}-zoom">${zoom}%</output>
     <div class="marker-controls" role="group" aria-label="マーカー">
       <button type="button" data-marker="pointer" aria-pressed="true">ポインター</button>
       ${Object.keys(markerColors).map((color, index) =>
         `<button type="button" class="marker-color" data-marker="${color}" aria-pressed="false" aria-label="${["赤", "青", "黄"][index]}のマーカー"><span></span></button>`).join("")}
       <button type="button" data-marker="eraser" aria-pressed="false">消しゴム</button>
-      <label for="marker-width">太さ</label>
-      <input id="marker-width" type="range" min="8" max="48" step="4" value="24">
-      <button type="button" id="clear-marks">クリア</button>
+      <label for="${id}-marker-width">太さ</label>
+      <input id="${id}-marker-width" data-marker-width type="range" min="8" max="48" step="4" value="24">
+      <button type="button" data-clear-marks>クリア</button>
     </div>
   </div>`;
 }
@@ -26,10 +26,10 @@ export function problemPages(assets, section, index, pages) {
 }
 
 export function bindProblem(root, marks, onSave, onZoom = () => {}) {
-  const area = root.querySelector("#problem-content");
-  const zoom = root.querySelector("#problem-zoom");
-  const output = root.querySelector("#zoom-value");
-  const brush = root.querySelector("#marker-width");
+  const area = root.querySelector(".problem-content");
+  const zoom = root.querySelector("[data-problem-zoom]");
+  const output = root.querySelector(".zoom-value");
+  const brush = root.querySelector("[data-marker-width]");
   const tools = root.querySelectorAll("[data-marker]");
   const canvases = Array.from(root.querySelectorAll("canvas[data-page]"));
   let mode = "pointer";
@@ -64,7 +64,7 @@ export function bindProblem(root, marks, onSave, onZoom = () => {}) {
       ctx.stroke();
     }
   };
-  root.querySelector("#clear-marks").onclick = () => {
+  root.querySelector("[data-clear-marks]").onclick = () => {
     for (const canvas of canvases) {
       delete marks[canvas.dataset.page];
       redraw(canvas);
@@ -205,7 +205,7 @@ export function bindCalculator(panel, state) {
   output.value = state.entry;
 }
 
-export function bindFloatingPanel(panel, trigger) {
+export function bindFloatingPanel(panel, trigger, prepare) {
   const close = () => {
     panel.hidden = true;
     trigger.setAttribute("aria-expanded", "false");
@@ -213,6 +213,7 @@ export function bindFloatingPanel(panel, trigger) {
   };
   trigger.onclick = () => {
     if (!panel.hidden) return close();
+    prepare?.();
     panel.hidden = false;
     trigger.setAttribute("aria-expanded", "true");
     panel.querySelector("[data-panel-focus]").focus();

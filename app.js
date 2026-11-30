@@ -1,6 +1,6 @@
 import { defaultEdition, editions } from "./papers.js";
 
-import { problemToolbar, problemPages, bindProblem, bindDivider, calculatorMarkup, bindCalculator, bindFloatingPanel } from "./cbt-tools.js";
+import { problemToolbar, problemPages, bindProblem, bindDivider, calculatorMarkup, bindCalculator, bindFloatingPanel } from "./cbt-tools.js?v=2";
 
 const cbtGuide = "https://cbt-s.com/examinee/files/examination/17907371381.pdf";
 const app = document.querySelector("#app");
@@ -296,6 +296,7 @@ function examView() {
   return {
     mobile: "question", zoom: 100, split: 50, inverted: false, scroll: new Map(),
     calculator: { entry: "0", left: null, op: null, replace: true }, clipboard: "",
+    separateProblem: { zoom: 100, marks: {} },
   };
 }
 
@@ -309,6 +310,16 @@ function panelMarkup(id, label, body) {
 function showExamDialog(popup, title, body) {
   popup.innerHTML = `<h2 id="cbt-dialog-title">${title}</h2>${body}`;
   popup.showModal();
+}
+
+function problemViewer(section, index, zoom, id = "problem") {
+  const question = edition.papers[section][index];
+  return `${problemToolbar(zoom, id)}
+    <div class="pane-body problem-content" id="${id}-content" tabindex="0" data-panel-focus style="--zoom: ${zoom}%">
+      ${problemPages(edition.assets, section, index, question.pages)}
+      ${section === "pm2" ? `<p class="source">${external(official(section, "qs", edition.overviewPage), "IPA 業務概要の記入方法")}</p>` : ""}
+      <p class="source">${source(section, index + 1)} · 問題冊子から該当ページを切り出して掲載</p>
+    </div>`;
 }
 
 function exam(section, session, view = examView(), { select = false, fieldKey } = {}) {
@@ -344,12 +355,7 @@ function exam(section, session, view = examView(), { select = false, fieldKey } 
     <div class="exam-columns" data-view="${view.mobile}" style="--split: ${view.split}%">
       <section class="pane question-pane" aria-labelledby="question-pane-title">
         <header class="pane-head"><h2 id="question-pane-title">問題文 · 問${index + 1}</h2></header>
-        ${problemToolbar(view.zoom)}
-        <div class="pane-body" id="problem-content" tabindex="0" style="--zoom: ${view.zoom}%">
-          ${problemPages(edition.assets, section, index, question.pages)}
-          ${section === "pm2" ? `<p class="source">${external(official(section, "qs", edition.overviewPage), "IPA 業務概要の記入方法")}</p>` : ""}
-          <p class="source">${source(section, index + 1)} · 問題冊子から該当ページを切り出して掲載</p>
-        </div>
+        ${problemViewer(section, index, view.zoom)}
       </section>
       <div class="splitter" role="separator" tabindex="0" aria-label="問題文と解答用紙の表示幅"
         aria-orientation="vertical" aria-valuemin="25" aria-valuemax="75" aria-valuenow="${view.split}"></div>
@@ -364,7 +370,7 @@ function exam(section, session, view = examView(), { select = false, fieldKey } 
     <footer class="cbt-footer">
       <div class="actions"><button type="button" id="answer-status">解答状況</button>
         <button type="button" id="calculator-toggle" aria-controls="calculator-panel" aria-expanded="false">電卓</button>
-        <a class="button" href="${routeHash(`problem/${section}/${index}`)}" id="separate-problem">問題（別画面）</a></div>
+        <button type="button" id="separate-problem" aria-controls="problem-panel" aria-expanded="false">問題（別画面）</button></div>
       <div class="actions"><button type="button" id="review-question">後で見直す</button>
         <button type="button" id="previous-pm" ${index === 0 ? "disabled" : ""}>前の問題</button>
         <button type="button" id="next-pm" ${index === paper.length - 1 ? "disabled" : ""}>次の問題</button>
@@ -377,6 +383,7 @@ function exam(section, session, view = examView(), { select = false, fieldKey } 
       <button type="button" data-find="-1">前へ</button><button type="button" data-find="1">次へ</button>
       <output id="find-status" aria-live="polite"></output></div>
       <label class="visually-hidden" for="memo-input">メモの内容</label><textarea id="memo-input" rows="8" data-panel-focus></textarea>`)}
+    ${panelMarkup("problem-panel", `問題（別画面） · 問${index + 1}`, "")}
     ${panelMarkup("calculator-panel", "電卓", `<div tabindex="-1" data-panel-focus>${calculatorMarkup()}</div>`)}
     <span class="visually-hidden" id="transfer-status" role="status"></span>
   </div>`);
@@ -413,7 +420,7 @@ function exam(section, session, view = examView(), { select = false, fieldKey } 
     get("#answer-content").scrollTop = positions[1];
   }
   const marks = session.marks ||= {};
-  bindProblem(root, marks, persist, value => { view.zoom = value; });
+  bindProblem(get(".question-pane"), marks, persist, value => { view.zoom = value; });
   const columns = get(".exam-columns");
   bindDivider(columns, value => { view.split = value; });
   const showPane = pane => {
@@ -430,13 +437,6 @@ function exam(section, session, view = examView(), { select = false, fieldKey } 
     root.classList.toggle("cbt-inverted", view.inverted);
     event.currentTarget.setAttribute("aria-pressed", view.inverted);
   };
-  get("#separate-problem").onclick = event => {
-    event.preventDefault();
-    const url = new URL(event.currentTarget.href);
-    if (view.inverted) url.hash += "/inverted";
-    window.open(url.href, "_blank", "noopener,popup,width=840,height=900");
-  };
-
   const popup = get("#cbt-dialog");
   const changeQuestion = (selected, key) => {
     if (key && selected === index) {
@@ -618,6 +618,14 @@ function exam(section, session, view = examView(), { select = false, fieldKey } 
   search.oninput = () => { findStatus.value = ""; };
   search.onkeydown = event => { if (event.key === "Enter") find(event.shiftKey ? -1 : 1); };
   root.querySelectorAll("[data-find]").forEach(button => { button.onclick = () => find(Number(button.dataset.find)); });
+  const problemPanel = get("#problem-panel");
+  bindFloatingPanel(problemPanel, get("#separate-problem"), () => {
+    const content = problemPanel.querySelector(".floating-body");
+    if (content.firstElementChild) return;
+    const reader = view.separateProblem;
+    content.innerHTML = problemViewer(section, index, reader.zoom, "separate-problem");
+    bindProblem(content, reader.marks, () => {}, value => { reader.zoom = value; });
+  });
   bindFloatingPanel(memoPanel, get("#memo-toggle"));
   bindCalculator(get("#calculator-panel"), view.calculator);
   bindFloatingPanel(get("#calculator-panel"), get("#calculator-toggle"));
@@ -651,11 +659,7 @@ function problemReader(section, index, inverted) {
   if (!question) return home();
   show(`<div class="problem-reader cbt-workspace ${inverted ? "cbt-inverted" : ""}">
     <header class="exam-top"><div><p class="note">${edition.label}</p><h1>${sectionNames[section]} · 問${index + 1} 問題文</h1></div></header>
-    ${problemToolbar(100)}
-    <div class="pane-body" id="problem-content" tabindex="0" style="--zoom: 100%">
-      ${problemPages(edition.assets, section, index, question.pages)}
-      <p class="source">${source(section, index + 1)} · 問題冊子から該当ページを切り出して掲載</p>
-    </div>
+    ${problemViewer(section, index, 100)}
   </div>`);
   bindProblem(app.querySelector(".problem-reader"), {}, () => {});
 }
