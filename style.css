@@ -305,4 +305,14 @@ dialog p { margin: .55rem 0 1rem; }
   .comparison-grid { grid-template-columns: 1fr; gap: .4rem; }
 }
 
-.edition-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: .6rem; }
+.edition-list { display: grid; gap: .85rem; }
+.edition-summary header { display: flex; align-items: center; justify-content: space-between; gap: .6rem; flex-wrap: wrap; }
+.edition-summary h2 { margin: 0; font-size: 1.1rem; }
+.edition-questions { list-style: none; padding: 0; margin: .5rem 0 0; }
+.edition-questions li {
+  display: grid; grid-template-columns: 2.6rem minmax(0, 1fr) auto;
+  align-items: start; gap: .45rem; padding: .55rem 0; border-top: 1px solid var(--line);
+}
+.edition-question-number { font-weight: 600; }
+.edition-status { font-size: .85rem; white-space: nowrap; }
+.edition-status[data-completed="true"] { color: var(--green); font-weight: 700; }

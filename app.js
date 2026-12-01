@@ -16,8 +16,8 @@ const graphemes = new Intl.Segmenter("ja", { granularity: "grapheme" });
 let screenCleanup = () => {};
 let storageFailed = false;
 
-function load(section) {
-  const key = `au-practice:${edition.id}:${section}`;
+function load(section, editionId = edition.id) {
+  const key = `au-practice:${editionId}:${section}`;
   if (memory.has(key)) return memory.get(key);
   try {
     const value = JSON.parse(localStorage.getItem(key));
@@ -29,11 +29,38 @@ function load(section) {
   }
 }
 
+function answeredQuestions(section, session) {
+  if (section === "am2") return Object.keys(session?.answers ?? {}).map(Number);
+  return Object.entries(session?.answers ?? {}).filter(([, value]) => value.trim())
+    .map(([key]) => Number(key.split("-")[0]) + 1);
+}
+
+function completedQuestions(section, editionId, ...sessions) {
+  const key = `au-practice:${editionId}:${section}:completed`;
+  const questions = new Set();
+  try {
+    for (const number of JSON.parse(localStorage.getItem(key)) ?? []) questions.add(number);
+  } catch {
+    // The current session still supplies progress when browser storage is unavailable.
+  }
+  for (const session of sessions) {
+    if (section !== "am2" && !session?.done) continue;
+    for (const number of answeredQuestions(section, session)) {
+      if (section === "am2" || session.questions.includes(number - 1)) questions.add(number);
+    }
+  }
+  return { key, questions };
+}
+
 function save(section, value) {
+  const previous = load(section);
+  const progress = section === "am2" || value.done || previous !== value
+    ? completedQuestions(section, edition.id, previous, value) : null;
   const key = `au-practice:${edition.id}:${section}`;
   memory.set(key, value);
   try {
     localStorage.setItem(key, JSON.stringify(value));
+    if (progress?.questions.size) localStorage.setItem(progress.key, JSON.stringify([...progress.questions]));
   } catch {
     storageFailed = true;
   }
@@ -110,13 +137,35 @@ function home() {
     `).join("")}</div><p class="note">${restoreNote()}</p></section>`);
 }
 
+function editionRows(section, item) {
+  const session = load(section, item.id);
+  const { questions: completed } = completedQuestions(section, item.id, session);
+  const inProgress = new Set(session?.done ? [] : answeredQuestions(section, session));
+  const questions = section === "am2" ? item.morning : item.papers[section];
+  const rows = questions.map((question, index) => {
+    const number = index + 1;
+    const status = completed.has(number) ? "演習済み" : inProgress.has(number) ? "途中" : "未演習";
+    const label = `問${number}`;
+    const theme = question.title ? escape(question.title) : `<details>
+      <summary>問題文を見る</summary>
+      <img class="question-image" src="${item.assets}/am2-${number}.webp" width="${question.width}" height="${question.height}" loading="lazy" alt="${label}の問題文と選択肢">
+    </details>`;
+    return `<li><span class="edition-question-number">${label}</span><div>${theme}</div><span class="edition-status" data-completed="${completed.has(number)}">${status}</span></li>`;
+  }).join("");
+  return `<section class="surface edition-summary">
+    <header><h2>${item.label}</h2><a class="button primary" href="${routeHash(section, item.id)}" aria-label="${item.label}の演習を開く">演習を開く</a></header>
+    ${section === "am2"
+      ? `<details><summary>全${questions.length}問（演習済み ${completed.size}問）</summary><ul class="edition-questions">${rows}</ul></details>`
+      : `<ul class="edition-questions">${rows}</ul>`}
+  </section>`;
+}
+
 function chooseEdition(section) {
   show(`<div class="narrow screen">
     <a href="#">科目一覧</a>
-    <div class="screen-heading"><h1>${sectionNames[section]}の年度を選ぶ</h1></div>
-    <div class="edition-list">${editions.map(item =>
-      `<a class="button" href="${routeHash(section, item.id)}">${item.label}</a>`
-    ).join("")}</div>
+    <div class="screen-heading"><h1>${sectionNames[section]}の年度を選ぶ</h1>
+      <p>演習状況はこのブラウザに保存された解答をもとに表示します。</p></div>
+    <div class="edition-list">${editions.map(item => editionRows(section, item)).join("")}</div>
   </div>`);
 }
 
