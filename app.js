@@ -12,6 +12,17 @@ const editionById = new Map(editions.map(item => [item.id, item]));
 let edition = editionById.get(defaultEdition);
 const sectionNames = { am2: "午前Ⅱ", pm1: "午後Ⅰ", pm2: "午後Ⅱ" };
 const subtitles = { am2: "科目A-2", pm1: "科目B-1", pm2: "科目B-2" };
+const morningCatalog = editions.flatMap(item => item.morning.map(question => ({ item, question })))
+  .filter(({ item, question }) => {
+    const matches = repeatedMorningQuestions.get(`${item.id}/${question.number}`);
+    return !matches || matches.at(-1) === `${item.id}/${question.number}`;
+  })
+  .map(entry => ({
+    ...entry,
+    count: repeatedMorningQuestions.get(`${entry.item.id}/${entry.question.number}`)?.length ?? 1,
+  }))
+  .sort((a, b) => b.count - a.count);
+const frequentNumbers = morningCatalog.flatMap(({ count }, index) => count >= 2 ? [index + 1] : []);
 const memory = new Map();
 const graphemes = new Intl.Segmenter("ja", { granularity: "grapheme" });
 let screenCleanup = () => {};
@@ -55,7 +66,7 @@ function completedQuestions(section, editionId, ...sessions) {
 
 function save(section, value) {
   const previous = load(section);
-  const progress = section === "am2" || value.done || previous !== value
+  const progress = !value.frequent && (section === "am2" || value.done || previous !== value)
     ? completedQuestions(section, edition.id, previous, value) : null;
   const key = `au-practice:${edition.id}:${section}`;
   memory.set(key, value);
@@ -77,12 +88,12 @@ function external(url, label, style = "") {
   return `<a class="${style}" href="${url}" target="_blank" rel="noopener">${label}</a>`;
 }
 
-function official(section, type, page) {
-  return `${edition.pdfBase}${section}_${type}.pdf${page ? `#page=${page}` : ""}`;
+function official(section, type, page, item = edition) {
+  return `${item.pdfBase}${section}_${type}.pdf${page ? `#page=${page}` : ""}`;
 }
 
-function source(section, number) {
-  return external(official(section, "qs"), `出典：${edition.label} システム監査技術者試験 ${sectionNames[section]} 問${number}`);
+function source(section, number, item = edition) {
+  return external(official(section, "qs", undefined, item), `出典：${item.label} システム監査技術者試験 ${sectionNames[section]} 問${number}`);
 }
 
 function routeHash(path = "", id = edition.id) {
@@ -179,13 +190,47 @@ function chooseEdition(section) {
     <div class="screen-heading"><h1>${sectionNames[section]}の年度を選ぶ</h1>
       <p>演習状況はこのブラウザに保存された解答をもとに表示します。</p>
       ${section === "am2" ? "<p>出題回数は収録した17回分のうち、問題文・図表・選択肢が同じものを集計しています。</p>" : ""}</div>
+    ${section === "am2" ? '<p><a class="button primary" href="#frequent/am2">出題回数順・頻出問題の演習</a></p>' : ""}
     <div class="edition-list">${editions.map(item => editionRows(section, item)).join("")}</div>
   </div>`);
 }
 
-function newMorning(numbers = edition.morning.map(question => question.number)) {
-  const session = { numbers, answers: {}, index: 0, done: false };
-  save("am2", session);
+const frequentStorage = "am2-frequent";
+
+function morningItem(session, number) {
+  return session.frequent ? morningCatalog[number - 1] : { item: edition, question: edition.morning[number - 1] };
+}
+
+function frequentSetup() {
+  const session = load(frequentStorage);
+  const rows = entries => entries.map(({ item, question }) => `<li>
+    <div><a href="${routeHash(`am2/q/${question.number}`, item.id)}">${item.label} 問${question.number}</a>
+      ${morningOccurrences(item.id, question.number)}
+      <details><summary>問題文を見る</summary>
+        <img class="question-image" src="${item.assets}/am2-${question.number}.webp" width="${question.width}" height="${question.height}" loading="lazy" alt="問${question.number}の問題文と選択肢">
+      </details></div></li>`).join("");
+  show(`<div class="narrow screen">
+    <a href="#years/am2">午前Ⅱの年度一覧</a>
+    <div class="screen-heading"><h1>午前Ⅱの出題回数順</h1>
+      <p>同じ問題を1件にまとめ、収録17回分の出題回数で並べています。</p></div>
+    <section class="surface"><h2>2回以上出題された問題</h2>
+      <div class="actions"><button class="primary" id="start-frequent">頻出${frequentNumbers.length}問を始める</button>
+        ${session ? `<button id="resume-frequent">${session.done ? "前回の結果" : "続きから解く"}</button>` : ""}</div>
+      <ol class="frequent-questions">${rows(morningCatalog.slice(0, frequentNumbers.length))}</ol>
+      <details><summary>出題1回の問題（${morningCatalog.length - frequentNumbers.length}問）</summary>
+        <ul class="frequent-questions">${rows(morningCatalog.slice(frequentNumbers.length))}</ul></details>
+    </section></div>`);
+  document.querySelector("#start-frequent").onclick = async () => {
+    if (!session || session.done || await choose("最初から解きますか？", "途中の解答は新しい演習に置き換わります。")) {
+      newMorning(frequentNumbers, true);
+    }
+  };
+  document.querySelector("#resume-frequent")?.addEventListener("click", () => session.done ? morningReview(session) : runMorning(session));
+}
+
+function newMorning(numbers = edition.morning.map(question => question.number), frequent = false) {
+  const session = { numbers, answers: {}, index: 0, done: false, frequent };
+  save(frequent ? frequentStorage : "am2", session);
   runMorning(session);
 }
 
@@ -206,7 +251,7 @@ function morningNumbers(session, active) {
   return session.numbers.map(number => {
     const answer = session.answers[number];
     const solved = answer !== undefined;
-    const correct = solved && edition.morning[number - 1].answer === answer;
+    const correct = solved && morningItem(session, number).question.answer === answer;
     return `<button data-number="${number}" ${number === active ? 'aria-current="step"' : ""}
       class="${solved ? (correct ? "correct" : "incorrect") : ""}"
       aria-label="問${number} ${solved ? (correct ? "正解" : "不正解") : "未解答"}">${number}</button>`;
@@ -215,20 +260,20 @@ function morningNumbers(session, active) {
 
 function runMorning(session, focus = true) {
   const number = session.numbers[session.index];
-  const question = edition.morning[number - 1];
+  const { item, question } = morningItem(session, number);
   const answer = session.answers[number];
   const hasAnswer = answer !== undefined;
   const correct = answer === question.answer;
   const solved = Object.keys(session.answers).length;
   show(`<div class="narrow screen">
-    <div class="actions"><a href="${routeHash("am2")}" id="leave-am">午前Ⅱのメニュー</a></div>
-    <div class="screen-heading"><div class="eyebrow">${edition.label}</div><h1>午前Ⅱ</h1></div>
+    <div class="actions"><a href="${session.frequent ? "#frequent/am2" : routeHash("am2")}" id="leave-am">${session.frequent ? "頻出問題の一覧" : "午前Ⅱのメニュー"}</a></div>
+    <div class="screen-heading"><div class="eyebrow">${item.label}${session.frequent ? ` 問${question.number}` : ""}</div><h1>${session.frequent ? "午前Ⅱの頻出問題" : "午前Ⅱ"}</h1></div>
     <section class="surface" aria-labelledby="question-title">
       <div class="morning-status"><h2 id="question-title">問${number}</h2><span>${solved} / ${session.numbers.length} 問解答済み</span></div>
-      ${morningOccurrences(edition.id, number)}
+      ${morningOccurrences(item.id, question.number)}
       <progress value="${solved}" max="${session.numbers.length}" aria-label="解答の進捗"></progress>
-      <img class="question-image" src="${edition.assets}/am2-${number}.webp" width="${question.width}" height="${question.height}" alt="問${number}の問題文と選択肢">
-      <p class="source">${external(`${edition.assets}/am2-${number}.webp`, "問題画像を拡大")}</p>
+      <img class="question-image" src="${item.assets}/am2-${question.number}.webp" width="${question.width}" height="${question.height}" alt="問${question.number}の問題文と選択肢">
+      <p class="source">${external(`${item.assets}/am2-${question.number}.webp`, "問題画像を拡大")}</p>
       <div class="answer-choices" role="group" aria-label="四択の解答">${letters.map((letter, index) => `
         <button data-answer="${index}" ${hasAnswer ? "disabled" : ""}
           class="${hasAnswer && index === question.answer ? "correct" : hasAnswer && index === answer ? "incorrect" : ""}">${letter}</button>`).join("")}</div>
@@ -238,25 +283,25 @@ function runMorning(session, focus = true) {
         <button id="next" class="primary">${session.index < session.numbers.length - 1 ? "次の問題" : "結果を見る"}</button>
         ${session.index < session.numbers.length - 1 ? '<button id="finish-am">結果を見る</button>' : ""}
       </div>
-      <p class="source">${source("am2", number)} · 問題冊子から該当箇所を切り出して掲載</p>
+      <p class="source">${source("am2", question.number, item)} · 問題冊子から該当箇所を切り出して掲載</p>
       <details><summary>問題一覧</summary><div class="number-grid">${morningNumbers(session, number)}</div></details>
     </section></div>`, focus);
   const jump = index => {
     session.index = index;
-    save("am2", session);
+    save(session.frequent ? frequentStorage : "am2", session);
     runMorning(session);
   };
   const finish = async () => {
     if (solved < session.numbers.length && !await choose("結果を表示しますか？", `未解答が${session.numbers.length - solved}問あります。`)) return;
     session.done = true;
-    save("am2", session);
+    save(session.frequent ? frequentStorage : "am2", session);
     morningReview(session);
   };
-  document.querySelector("#leave-am").onclick = event => { event.preventDefault(); morningSetup(); };
+  document.querySelector("#leave-am").onclick = event => { event.preventDefault(); if (session.frequent) frequentSetup(); else morningSetup(); };
   app.querySelectorAll("[data-answer]").forEach(button => {
     button.onclick = () => {
       session.answers[number] = Number(button.dataset.answer);
-      save("am2", session);
+      save(session.frequent ? frequentStorage : "am2", session);
       runMorning(session, false);
       app.querySelector(".feedback").focus({ preventScroll: true });
     };
@@ -270,27 +315,29 @@ function runMorning(session, focus = true) {
 }
 
 function morningReview(session) {
-  const correct = session.numbers.filter(number => session.answers[number] === edition.morning[number - 1].answer);
+  const correct = session.numbers.filter(number => session.answers[number] === morningItem(session, number).question.answer);
   const retry = session.numbers.filter(number => !correct.includes(number));
-  show(`<div class="narrow screen">${heading("am2", "演習結果")}
+  show(`<div class="narrow screen">${session.frequent ? '<a href="#frequent/am2" id="frequent-back">頻出問題の一覧</a><div class="screen-heading"><h1>頻出問題の演習結果</h1></div>' : heading("am2", "演習結果")}
     <section class="surface"><h2>${correct.length} / ${session.numbers.length} 問正解</h2>
     <div class="actions">${retry.length ? `<button class="primary" id="retry">不正解・未解答 ${retry.length}問を解き直す</button>` : ""}
-    <button id="restart">25問をもう一度</button></div>
+    <button id="restart">${session.frequent ? `頻出${frequentNumbers.length}問` : "25問"}をもう一度</button></div>
     <div class="number-grid">${morningNumbers(session)}</div><p class="note">問番号を選ぶと解答を確認できます。</p>
-    <p class="source">${external(official("am2", "ans"), "IPA 公式解答")}</p></section>
+    ${session.frequent ? "" : `<p class="source">${external(official("am2", "ans"), "IPA 公式解答")}</p>`}</section>
     <div id="am-review-question"></div></div>`);
-  document.querySelector("#retry")?.addEventListener("click", () => newMorning(retry));
-  document.querySelector("#restart").onclick = () => newMorning();
+  document.querySelector("#retry")?.addEventListener("click", () => newMorning(retry, session.frequent));
+  document.querySelector("#restart").onclick = () => session.frequent ? newMorning(frequentNumbers, true) : newMorning();
+  document.querySelector("#frequent-back")?.addEventListener("click", event => { event.preventDefault(); frequentSetup(); });
   app.querySelectorAll("[data-number]").forEach(button => {
     button.onclick = () => {
       const number = Number(button.dataset.number);
-      const question = edition.morning[number - 1];
+      const { item, question } = morningItem(session, number);
       const choice = session.answers[number];
       const pane = document.querySelector("#am-review-question");
       pane.innerHTML = `<section class="surface" tabindex="-1"><h2>問${number}</h2>
         <p>あなたの解答 ${choice === undefined ? "未解答" : letters[choice]}　正解 ${letters[question.answer]}</p>
-        <img class="question-image" src="${edition.assets}/am2-${number}.webp" width="${question.width}" height="${question.height}" alt="問${number}の問題文と選択肢">
-        <p class="source">${source("am2", number)}</p></section>`;
+        ${session.frequent ? `<p>${external(official("am2", "ans", undefined, item), "IPA 公式解答")}</p>` : ""}
+        <img class="question-image" src="${item.assets}/am2-${question.number}.webp" width="${question.width}" height="${question.height}" alt="問${question.number}の問題文と選択肢">
+        <p class="source">${source("am2", question.number, item)}</p></section>`;
       pane.firstElementChild.focus({ preventScroll: true });
       pane.scrollIntoView({ block: "start" });
     };
@@ -872,13 +919,15 @@ function route() {
   if (dialog.open) dialog.close("route");
   const selection = /^years\/(am2|pm1|pm2)$/.exec(section);
   const direct = /^(am2|pm1|pm2)\/q\/([1-9]\d*)$/.exec(section);
-  const activeSection = selection?.[1] ?? direct?.[1] ?? section;
-  document.querySelector("#ipa-archive").href = (Object.hasOwn(sectionNames, activeSection) && !selection) || section.startsWith("problem/")
+  const isFrequent = section === "frequent/am2";
+  const activeSection = isFrequent ? "am2" : selection?.[1] ?? direct?.[1] ?? section;
+  document.querySelector("#ipa-archive").href = (Object.hasOwn(sectionNames, activeSection) && !selection && !isFrequent) || section.startsWith("problem/")
     ? edition.archiveUrl : "https://www.ipa.go.jp/shiken/mondai-kaiotu/";
   document.querySelectorAll(".site-header nav a").forEach(link => {
     if (link.dataset.section === activeSection) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   });
+  if (isFrequent) return frequentSetup();
   if (selection) return chooseEdition(activeSection);
   if (direct) return openQuestion(activeSection, Number(direct[2]));
   const reader = /^problem\/(pm[12])\/([0-3])(\/inverted)?$/.exec(section);
