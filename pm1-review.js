@@ -1,5 +1,8 @@
+import { heiseiReferences } from "./pm1-review-2009-2016.js";
+
 // IPA「解答例・解答の要点」欄から転記。PDF上の折り返しのみを取り除いている。
 export const pm1References = {
+  ...heiseiReferences,
   "2025a": [
     {
       "answers": {

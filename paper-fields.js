@@ -13,5 +13,5 @@ export const essay = minimumA => [
 ];
 
 export const scanPages = (...numbers) => numbers.map(number => [number, 1725]);
-export const question = (title, pages, groups, answerPage = 1) => ({ title, pages, groups, answerPage, commentPage: 1 });
+export const question = (title, pages, groups, answerPage = 1, commentPage = 1) => ({ title, pages, groups, answerPage, commentPage });
 export const numberedFields = (...limits) => limits.map((limit, index) => numbered(index + 1, limit));

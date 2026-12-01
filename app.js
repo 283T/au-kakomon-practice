@@ -1,5 +1,5 @@
-import { defaultEdition, editions } from "./papers.js?v=3";
-import { pm1References } from "./pm1-review.js?v=4";
+import { defaultEdition, editions } from "./papers.js?v=4";
+import { pm1References } from "./pm1-review.js?v=5";
 
 import { problemToolbar, problemPages, bindProblem, bindDivider, calculatorMarkup, bindCalculator, bindFloatingPanel } from "./cbt-tools.js?v=2";
 
@@ -99,7 +99,7 @@ function home() {
   const descriptions = {
     am2: ["四択 · 25問", "ア〜エを選んですぐに答え合わせ。間違えた問題を繰り返し練習できます。"],
     pm1: ["記述 · 45分 / 90分", "問題文と解答欄を並べて、字数を確認しながら記述。1問演習と本番形式を選べます。"],
-    pm2: ["論述 · 120分", "2問から1問選び、設問ごとの字数を確認しながら論述。終了後は採点講評で振り返れます。"],
+    pm2: ["論述 · 120分", `${edition.papers.pm2.length}問から1問選び、設問ごとの字数を確認しながら論述。終了後は採点講評で振り返れます。`],
   };
   show(`<section class="hero"><div class="wrap">
     <div class="eyebrow">${edition.label}</div><h1>システム監査技術者試験<br>過去問演習</h1>
@@ -232,8 +232,8 @@ function afternoonSetup(section) {
     <form class="surface" id="exam-setup">
     ${isPm1 ? `<fieldset><legend>演習の形式</legend>
       <div class="options">
-        <label class="option"><input type="radio" name="mode" value="45" checked><span><strong>1問演習 · 45分</strong><small>3問から1問を選択</small></span></label>
-        <label class="option"><input type="radio" name="mode" value="90"><span><strong>本番形式 · 90分</strong><small>3問から2問を選択</small></span></label>
+        <label class="option"><input type="radio" name="mode" value="45" checked><span><strong>1問演習 · 45分</strong><small>${edition.papers.pm1.length}問から1問を選択</small></span></label>
+        <label class="option"><input type="radio" name="mode" value="90"><span><strong>本番形式 · 90分</strong><small>${edition.papers.pm1.length}問から2問を選択</small></span></label>
       </div></fieldset>` : '<p class="eyebrow">本番形式 · 120分</p>'}
     <p>演習を始めるとタイマーが動き、問題選択画面が開きます。</p>
     <div class="actions setup-actions"><button class="primary" type="submit">演習を始める</button>
@@ -774,7 +774,7 @@ function route() {
       }
     };
   });
-  const reader = /^problem\/(pm[12])\/([0-2])(\/inverted)?$/.exec(section);
+  const reader = /^problem\/(pm[12])\/([0-3])(\/inverted)?$/.exec(section);
   if (reader) return problemReader(reader[1], Number(reader[2]), Boolean(reader[3]));
   if (section === "am2") morningSetup();
   else if (section === "pm1" || section === "pm2") afternoonSetup(section);
