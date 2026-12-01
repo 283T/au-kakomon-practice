@@ -1,4 +1,5 @@
 import { defaultEdition, editions } from "./papers.js?v=4";
+import { repeatedMorningQuestions } from "./morning-repeats.js";
 import { pm1References } from "./pm1-review.js?v=5";
 
 import { problemToolbar, problemPages, bindProblem, bindDivider, calculatorMarkup, bindCalculator, bindFloatingPanel } from "./cbt-tools.js?v=2";
@@ -137,6 +138,17 @@ function home() {
     `).join("")}</div><p class="note">${restoreNote()}</p></section>`);
 }
 
+function morningOccurrences(id, number) {
+  const matches = repeatedMorningQuestions.get(`${id}/${number}`);
+  if (!matches) return "<small>出題 1回</small>";
+  const entries = matches.map(match => {
+    const [year, question] = match.split("/");
+    return `${editionById.get(year).label} 問${question}`;
+  });
+  return `<details class="morning-occurrences">
+    <summary>出題 ${matches.length}回</summary><p>${entries.join("、")}</p></details>`;
+}
+
 function editionRows(section, item) {
   const session = load(section, item.id);
   const { questions: completed } = completedQuestions(section, item.id, session);
@@ -146,11 +158,12 @@ function editionRows(section, item) {
     const number = index + 1;
     const status = completed.has(number) ? "演習済み" : inProgress.has(number) ? "途中" : "未演習";
     const label = `問${number}`;
-    const theme = question.title ? escape(question.title) : `<details>
+    const link = routeHash(`${section}/q/${number}`, item.id);
+    const theme = question.title ? `<a href="${link}">${escape(question.title)}</a>` : `<details>
       <summary>問題文を見る</summary>
       <img class="question-image" src="${item.assets}/am2-${number}.webp" width="${question.width}" height="${question.height}" loading="lazy" alt="${label}の問題文と選択肢">
-    </details>`;
-    return `<li><span class="edition-question-number">${label}</span><div>${theme}</div><span class="edition-status" data-completed="${completed.has(number)}">${status}</span></li>`;
+    </details>${morningOccurrences(item.id, number)}`;
+    return `<li><a class="edition-question-number" href="${link}">${label}</a><div>${theme}</div><span class="edition-status" data-completed="${completed.has(number)}">${status}</span></li>`;
   }).join("");
   return `<section class="surface edition-summary">
     <header><h2>${item.label}</h2><a class="button primary" href="${routeHash(section, item.id)}" aria-label="${item.label}の演習を開く">演習を開く</a></header>
@@ -164,7 +177,8 @@ function chooseEdition(section) {
   show(`<div class="narrow screen">
     <a href="#">科目一覧</a>
     <div class="screen-heading"><h1>${sectionNames[section]}の年度を選ぶ</h1>
-      <p>演習状況はこのブラウザに保存された解答をもとに表示します。</p></div>
+      <p>演習状況はこのブラウザに保存された解答をもとに表示します。</p>
+      ${section === "am2" ? "<p>出題回数は収録した17回分のうち、問題文・図表・選択肢が同じものを集計しています。</p>" : ""}</div>
     <div class="edition-list">${editions.map(item => editionRows(section, item)).join("")}</div>
   </div>`);
 }
@@ -211,6 +225,7 @@ function runMorning(session, focus = true) {
     <div class="screen-heading"><div class="eyebrow">${edition.label}</div><h1>午前Ⅱ</h1></div>
     <section class="surface" aria-labelledby="question-title">
       <div class="morning-status"><h2 id="question-title">問${number}</h2><span>${solved} / ${session.numbers.length} 問解答済み</span></div>
+      ${morningOccurrences(edition.id, number)}
       <progress value="${solved}" max="${session.numbers.length}" aria-label="解答の進捗"></progress>
       <img class="question-image" src="${edition.assets}/am2-${number}.webp" width="${question.width}" height="${question.height}" alt="問${number}の問題文と選択肢">
       <p class="source">${external(`${edition.assets}/am2-${number}.webp`, "問題画像を拡大")}</p>
@@ -282,6 +297,50 @@ function morningReview(session) {
   });
 }
 
+function newAfternoon(section, minutes, index) {
+  const next = {
+    questions: index === undefined ? [] : [index],
+    minutes, deadline: Date.now() + minutes * 60_000,
+    active: index ?? 0, answers: {}, done: false,
+  };
+  save(section, next);
+  exam(section, next, examView(), { select: index === undefined });
+}
+
+async function openQuestion(section, number) {
+  const isMorning = section === "am2";
+  const index = number - 1;
+  const questions = isMorning ? edition.morning : edition.papers[section];
+  if (!questions[index]) return chooseEdition(section);
+  const session = load(section);
+  const sameQuestion = !session?.done && (isMorning
+    ? session?.numbers.length === 1 && session.numbers[0] === number
+    : session?.questions.length === 1 && session.questions[0] === index && Date.now() < session.deadline);
+  const target = location.hash;
+  const hasSavedAnswers = Object.keys(session?.answers ?? {}).length > 0;
+  if (!sameQuestion && hasSavedAnswers) {
+    const confirmed = await choose(`問${number}を演習しますか？`, "この年度・科目の前回の答案は新しい演習に置き換わります。");
+    if (location.hash !== target) return;
+    if (!confirmed) {
+      location.replace(`#years/${section}`);
+      return;
+    }
+  }
+  history.replaceState(null, "", routeHash(section));
+  if (sameQuestion) {
+    if (isMorning) runMorning(session);
+    else {
+      session.active = index;
+      save(section, session);
+      exam(section, session);
+    }
+  } else if (isMorning) {
+    newMorning([number]);
+  } else {
+    newAfternoon(section, section === "pm1" ? 45 : 120, index);
+  }
+}
+
 function afternoonSetup(section) {
   const session = load(section);
   const isPm1 = section === "pm1";
@@ -303,9 +362,7 @@ function afternoonSetup(section) {
     event.preventDefault();
     const minutes = isPm1 ? Number(form.elements.mode.value) : 120;
     if (session && !await choose("新しい演習を始めますか？", "この科目に保存した前回の答案は新しい演習に置き換わります。")) return;
-    const next = { questions: [], minutes, deadline: Date.now() + minutes * 60_000, active: 0, answers: {}, done: false };
-    save(section, next);
-    exam(section, next, examView(), { select: true });
+    newAfternoon(section, minutes);
   };
   document.querySelector("#resume-pm")?.addEventListener("click", () => session.done
     ? afternoonReview(section, session) : exam(section, session, examView(), { select: !session.questions.length }));
@@ -814,14 +871,16 @@ function route() {
 
   if (dialog.open) dialog.close("route");
   const selection = /^years\/(am2|pm1|pm2)$/.exec(section);
-  const activeSection = selection?.[1] ?? section;
-  document.querySelector("#ipa-archive").href = Object.hasOwn(sectionNames, section) || section.startsWith("problem/")
+  const direct = /^(am2|pm1|pm2)\/q\/([1-9]\d*)$/.exec(section);
+  const activeSection = selection?.[1] ?? direct?.[1] ?? section;
+  document.querySelector("#ipa-archive").href = (Object.hasOwn(sectionNames, activeSection) && !selection) || section.startsWith("problem/")
     ? edition.archiveUrl : "https://www.ipa.go.jp/shiken/mondai-kaiotu/";
   document.querySelectorAll(".site-header nav a").forEach(link => {
     if (link.dataset.section === activeSection) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
   });
   if (selection) return chooseEdition(activeSection);
+  if (direct) return openQuestion(activeSection, Number(direct[2]));
   const reader = /^problem\/(pm[12])\/([0-3])(\/inverted)?$/.exec(section);
   if (reader) return problemReader(reader[1], Number(reader[2]), Boolean(reader[3]));
   if (section === "am2") morningSetup();
