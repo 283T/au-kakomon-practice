@@ -8,8 +8,6 @@ const app = document.querySelector("#app");
 const dialog = document.querySelector("#confirm-dialog");
 const letters = ["ア", "イ", "ウ", "エ"];
 const editionById = new Map(editions.map(item => [item.id, item]));
-const editionPicker = document.querySelector("#edition-picker");
-editionPicker.replaceChildren(...editions.map(item => new Option(item.label, item.id)));
 let edition = editionById.get(defaultEdition);
 const sectionNames = { am2: "午前Ⅱ", pm1: "午後Ⅰ", pm2: "午後Ⅱ" };
 const subtitles = { am2: "科目A-2", pm1: "科目B-1", pm2: "科目B-2" };
@@ -78,7 +76,7 @@ function show(html, focus = true) {
 }
 
 function heading(section, description) {
-  return `<a href="${routeHash()}">科目一覧</a><div class="screen-heading">
+  return `<a href="#years/${section}">年度を選び直す</a><div class="screen-heading">
     <div class="eyebrow">${edition.label} · ${subtitles[section]}</div>
     <h1>${sectionNames[section]}</h1><p>${description}</p></div>`;
 }
@@ -99,17 +97,27 @@ function home() {
   const descriptions = {
     am2: ["四択 · 25問", "ア〜エを選んですぐに答え合わせ。間違えた問題を繰り返し練習できます。"],
     pm1: ["記述 · 45分 / 90分", "問題文と解答欄を並べて、字数を確認しながら記述。1問演習と本番形式を選べます。"],
-    pm2: ["論述 · 120分", `${edition.papers.pm2.length}問から1問選び、設問ごとの字数を確認しながら論述。終了後は採点講評で振り返れます。`],
+    pm2: ["論述 · 120分", "1問を選び、設問ごとの字数を確認しながら論述。終了後は採点講評で振り返れます。"],
   };
   show(`<section class="hero"><div class="wrap">
-    <div class="eyebrow">${edition.label}</div><h1>システム監査技術者試験<br>過去問演習</h1>
+    <h1>システム監査技術者試験<br>過去問演習</h1>
     <p>午前Ⅱの答え合わせから、午後Ⅰ・ⅡのCBT形式の練習まで。</p>
     </div></section>
     <section class="wrap subjects"><h2 class="section-title">科目を選ぶ</h2>
     <div class="card-grid">${Object.entries(descriptions).map(([id, [meta, detail]]) => `
       <article class="card"><div><div class="card-meta">${meta}</div><h3>${sectionNames[id]}</h3></div>
-      <p>${detail}</p><a class="button primary" href="${routeHash(id)}">${sectionNames[id]}を開く</a></article>
+      <p>${detail}</p><a class="button primary" href="#years/${id}">${sectionNames[id]}を開く</a></article>
     `).join("")}</div><p class="note">${restoreNote()}</p></section>`);
+}
+
+function chooseEdition(section) {
+  show(`<div class="narrow screen">
+    <a href="#">科目一覧</a>
+    <div class="screen-heading"><h1>${sectionNames[section]}の年度を選ぶ</h1></div>
+    <div class="edition-list">${editions.map(item =>
+      `<a class="button" href="${routeHash(section, item.id)}">${item.label}</a>`
+    ).join("")}</div>
+  </div>`);
 }
 
 function newMorning(numbers = edition.morning.map(question => question.number)) {
@@ -756,24 +764,15 @@ function route() {
   const section = path.join("/");
 
   if (dialog.open) dialog.close("route");
-  editionPicker.value = edition.id;
-  editionPicker.onchange = () => {
-    location.hash = routeHash(Object.hasOwn(sectionNames, section) ? section : "", editionPicker.value);
-  };
-  document.querySelector(".brand").href = routeHash();
-  document.querySelector("#ipa-archive").href = edition.archiveUrl;
+  const selection = /^years\/(am2|pm1|pm2)$/.exec(section);
+  const activeSection = selection?.[1] ?? section;
+  document.querySelector("#ipa-archive").href = Object.hasOwn(sectionNames, section) || section.startsWith("problem/")
+    ? edition.archiveUrl : "https://www.ipa.go.jp/shiken/mondai-kaiotu/";
   document.querySelectorAll(".site-header nav a").forEach(link => {
-    const target = link.dataset.section;
-    link.href = routeHash(target);
-    if (target === section) link.setAttribute("aria-current", "page");
+    if (link.dataset.section === activeSection) link.setAttribute("aria-current", "page");
     else link.removeAttribute("aria-current");
-    link.onclick = event => {
-      if (target === section) {
-        event.preventDefault();
-        route();
-      }
-    };
   });
+  if (selection) return chooseEdition(activeSection);
   const reader = /^problem\/(pm[12])\/([0-3])(\/inverted)?$/.exec(section);
   if (reader) return problemReader(reader[1], Number(reader[2]), Boolean(reader[3]));
   if (section === "am2") morningSetup();

@@ -280,8 +280,6 @@ dialog p { margin: .55rem 0 1rem; }
 .essay-note { margin-bottom: .75rem; }
 
 .header-controls { display: flex; align-items: center; gap: .7rem; }
-.edition-control { display: flex; align-items: center; gap: .45rem; color: #dae8e0; font-size: .875rem; white-space: nowrap; }
-.edition-control select { min-height: 38px; border-radius: 7px; border: 1px solid #78958b; background: #24443b; color: white; padding: .25rem; font: inherit; }
 @media (max-width: 540px) {
   .header-inner { flex-wrap: wrap; }
   .header-controls { width: 100%; justify-content: space-between; gap: .3rem; flex-wrap: wrap; }
@@ -306,3 +304,5 @@ dialog p { margin: .55rem 0 1rem; }
 @media (max-width: 620px) {
   .comparison-grid { grid-template-columns: 1fr; gap: .4rem; }
 }
+
+.edition-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: .6rem; }
