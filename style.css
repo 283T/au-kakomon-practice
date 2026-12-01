@@ -319,3 +319,45 @@ dialog p { margin: .55rem 0 1rem; }
 
 .frequent-questions { padding-inline-start: 1.6rem; }
 .frequent-questions > li { padding: .6rem 0; border-bottom: 1px solid var(--line); }
+
+.standard-badge {
+  display: inline-block;
+  margin-left: 0.4rem;
+  padding: 0.1rem 0.45rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  vertical-align: middle;
+}
+.standard-badge.standard-obsolete {
+  background: #fef2f2;
+  color: #b91c1c;
+  border: 1px solid #fecaca;
+}
+.standard-badge.standard-valid {
+  background: #f0fdf4;
+  color: #15803d;
+  border: 1px solid #bbf7d0;
+}
+.standard-note {
+  margin: 0.6rem 0;
+  padding: 0.65rem 0.9rem;
+  border-radius: 6px;
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+.standard-note.standard-obsolete {
+  background: #fef2f2;
+  color: #991b1b;
+  border-left: 4px solid #dc2626;
+}
+.standard-note.standard-valid {
+  background: #f0fdf4;
+  color: #166534;
+  border-left: 4px solid #16a34a;
+}
+.standard-note.standard-after {
+  background: #eff6ff;
+  color: #1e40af;
+  border-left: 4px solid #2563eb;
+}

@@ -1,5 +1,6 @@
 import { defaultEdition, editions } from "./papers.js?v=4";
 import { repeatedMorningQuestions } from "./morning-repeats.js";
+import { morningStandardNotes } from "./morning-standards.js";
 import { pm1References } from "./pm1-review.js?v=5";
 
 import { problemToolbar, problemPages, bindProblem, bindDivider, calculatorMarkup, bindCalculator, bindFloatingPanel } from "./cbt-tools.js?v=2";
@@ -149,6 +150,24 @@ function home() {
     `).join("")}</div><p class="note">${restoreNote()}</p></section>`);
 }
 
+function morningStandardBadge(id, number) {
+  const info = morningStandardNotes.get(`${id}/${number}`);
+  if (!info) return "";
+  return `<small class="standard-badge standard-${info.status}">${escape(info.badge)}</small>`;
+}
+
+function morningStandardBefore(id, number) {
+  const info = morningStandardNotes.get(`${id}/${number}`);
+  if (!info) return "";
+  return `<p class="standard-note standard-${info.status}">${escape(info.beforeNote)}</p>`;
+}
+
+function morningStandardAfter(id, number) {
+  const info = morningStandardNotes.get(`${id}/${number}`);
+  if (!info?.afterNote) return "";
+  return `<p class="standard-note standard-after">${escape(info.afterNote)}</p>`;
+}
+
 function morningOccurrences(id, number) {
   const matches = repeatedMorningQuestions.get(`${id}/${number}`);
   if (!matches) return "<small>出題 1回</small>";
@@ -173,7 +192,7 @@ function editionRows(section, item) {
     const theme = question.title ? `<a href="${link}">${escape(question.title)}</a>` : `<details>
       <summary>問題文を見る</summary>
       <img class="question-image" src="${item.assets}/am2-${number}.webp" width="${question.width}" height="${question.height}" loading="lazy" alt="${label}の問題文と選択肢">
-    </details>${morningOccurrences(item.id, number)}`;
+    </details>${morningOccurrences(item.id, number)}${morningStandardBadge(item.id, number)}`;
     return `<li><a class="edition-question-number" href="${link}">${label}</a><div>${theme}</div><span class="edition-status" data-completed="${completed.has(number)}">${status}</span></li>`;
   }).join("");
   return `<section class="surface edition-summary">
@@ -205,7 +224,7 @@ function frequentSetup() {
   const session = load(frequentStorage);
   const rows = entries => entries.map(({ item, question }) => `<li>
     <div><a href="${routeHash(`am2/q/${question.number}`, item.id)}">${item.label} 問${question.number}</a>
-      ${morningOccurrences(item.id, question.number)}
+      ${morningOccurrences(item.id, question.number)}${morningStandardBadge(item.id, question.number)}
       <details><summary>問題文を見る</summary>
         <img class="question-image" src="${item.assets}/am2-${question.number}.webp" width="${question.width}" height="${question.height}" loading="lazy" alt="問${question.number}の問題文と選択肢">
       </details></div></li>`).join("");
@@ -271,6 +290,7 @@ function runMorning(session, focus = true) {
     <section class="surface" aria-labelledby="question-title">
       <div class="morning-status"><h2 id="question-title">問${number}</h2><span>${solved} / ${session.numbers.length} 問解答済み</span></div>
       ${morningOccurrences(item.id, question.number)}
+      ${morningStandardBefore(item.id, question.number)}
       <progress value="${solved}" max="${session.numbers.length}" aria-label="解答の進捗"></progress>
       <img class="question-image" src="${item.assets}/am2-${question.number}.webp" width="${question.width}" height="${question.height}" alt="問${question.number}の問題文と選択肢">
       <p class="source">${external(`${item.assets}/am2-${question.number}.webp`, "問題画像を拡大")}</p>
@@ -278,6 +298,7 @@ function runMorning(session, focus = true) {
         <button data-answer="${index}" ${hasAnswer ? "disabled" : ""}
           class="${hasAnswer && index === question.answer ? "correct" : hasAnswer && index === answer ? "incorrect" : ""}">${letter}</button>`).join("")}</div>
       <p class="feedback ${correct ? "good" : "bad"}" tabindex="-1">${hasAnswer ? `${correct ? "正解" : "不正解"}　正解は「${letters[question.answer]}」。` : ""}</p>
+      ${hasAnswer ? morningStandardAfter(item.id, question.number) : ""}
       <div class="actions">
         <button id="previous" ${session.index === 0 ? "disabled" : ""}>前の問題</button>
         <button id="next" class="primary">${session.index < session.numbers.length - 1 ? "次の問題" : "結果を見る"}</button>
