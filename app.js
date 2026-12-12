@@ -1,3 +1,5 @@
+import { syncProgress } from "./progress-sync.js";
+import { firebaseConfig } from "./firebase-config.js";
 import { defaultEdition, editions } from "./papers.js?v=4";
 import { repeatedMorningQuestions } from "./morning-repeats.js";
 import { morningStandardNotes } from "./morning-standards.js";
@@ -65,6 +67,25 @@ function completedQuestions(section, editionId, ...sessions) {
   return { key, questions };
 }
 
+function progressKey(item, section, number, status) {
+  return `${item.id}_${section}_${number}_${status}`;
+}
+
+function sessionProgress(item, section, session) {
+  if (!session) return [];
+  if (session.frequent) return answeredQuestions("am2", session).flatMap(number => {
+    const entry = morningItem(session, number);
+    if (!entry) return [];
+    const key = `${entry.item.id}/${entry.question.number}`;
+    return (repeatedMorningQuestions.get(key) ?? [key]).map(match => {
+      const [id, question] = match.split("/");
+      return progressKey(editionById.get(id), "am2", question, "done");
+    });
+  });
+  return answeredQuestions(section, session).map(number => progressKey(item, section, number,
+    section === "am2" || session.done && session.questions.includes(number - 1) ? "done" : "started"));
+}
+
 function save(section, value) {
   const previous = load(section);
   const progress = !value.frequent && (section === "am2" || value.done || previous !== value)
@@ -77,6 +98,19 @@ function save(section, value) {
   } catch {
     storageFailed = true;
   }
+  if (cloud.active) cloud.add(sessionProgress(edition, section, value));
+}
+
+function importBrowserProgress() {
+  const keys = editions.flatMap(item => Object.keys(sectionNames).flatMap(section => {
+    const session = load(section, item.id);
+    const saved = completedQuestions(section, item.id, session).questions;
+    return [
+      ...sessionProgress(item, section, session),
+      ...[...saved].map(number => progressKey(item, section, number, "done")),
+    ];
+  }));
+  cloud.add([...keys, ...sessionProgress(editionById.get(defaultEdition), "am2", load("am2-frequent", defaultEdition))]);
 }
 
 function escape(value) {
@@ -184,6 +218,10 @@ function editionRows(section, item) {
   const { questions: completed } = completedQuestions(section, item.id, session);
   const inProgress = new Set(session?.done ? [] : answeredQuestions(section, session));
   const questions = section === "am2" ? item.morning : item.papers[section];
+  for (const [index] of questions.entries()) {
+    if (cloud.has(progressKey(item, section, index + 1, "done"))) completed.add(index + 1);
+    if (cloud.has(progressKey(item, section, index + 1, "started"))) inProgress.add(index + 1);
+  }
   const rows = questions.map((question, index) => {
     const number = index + 1;
     const status = completed.has(number) ? "演習済み" : inProgress.has(number) ? "途中" : "未演習";
@@ -207,7 +245,7 @@ function chooseEdition(section) {
   show(`<div class="narrow screen">
     <a href="#">科目一覧</a>
     <div class="screen-heading"><h1>${sectionNames[section]}の年度を選ぶ</h1>
-      <p>演習状況はこのブラウザに保存された解答をもとに表示します。</p>
+      <p>演習状況を表示します。ログインすると各問の進捗を別のブラウザでも確認できます。</p>
       ${section === "am2" ? "<p>出題回数は収録した17回分のうち、問題文・図表・選択肢が同じものを集計しています。</p>" : ""}</div>
     ${section === "am2" ? '<p><a class="button primary" href="#frequent/am2">出題回数順・頻出問題の演習</a></p>' : ""}
     <div class="edition-list">${editions.map(item => editionRows(section, item)).join("")}</div>
@@ -964,4 +1002,23 @@ document.querySelector(".skip").onclick = event => {
 };
 window.addEventListener("hashchange", route);
 window.addEventListener("pageshow", event => { if (event.persisted) route(); });
+const importButton = document.querySelector("#sync-import");
+const cloud = syncProgress(firebaseConfig, {
+  button: document.querySelector("#sync-login"),
+  status: document.querySelector("#sync-status"),
+  onChange() {
+    importButton.hidden = !cloud.active;
+    if (location.hash.startsWith("#years/") && !dialog.open) {
+      const expanded = [...app.querySelectorAll(".edition-summary > details")].map(details => details.open);
+      const top = window.scrollY;
+      route();
+      app.querySelectorAll(".edition-summary > details").forEach((details, index) => { details.open = expanded[index]; });
+      window.scrollTo(0, top);
+    }
+  },
+});
+importButton.onclick = async () => {
+  if (await choose("このブラウザの履歴を取り込みますか？",
+    "このブラウザにある各問の進捗を、ログイン中のGoogleアカウントの同期履歴に追加します。")) importBrowserProgress();
+};
 route();

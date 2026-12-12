@@ -361,3 +361,7 @@ dialog p { margin: .55rem 0 1rem; }
   color: #1e40af;
   border-left: 4px solid #2563eb;
 }
+
+.sync-controls { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; padding-bottom: .55rem; }
+.sync-controls button { color: var(--green); }
+.sync-controls [role="status"] { font-size: .85rem; }
