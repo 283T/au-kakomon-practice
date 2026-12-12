@@ -365,3 +365,5 @@ dialog p { margin: .55rem 0 1rem; }
 .sync-controls { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; padding-bottom: .55rem; }
 .sync-controls button { color: var(--green); }
 .sync-controls [role="status"] { font-size: .85rem; }
+
+.sync-controls [hidden] { display: none; }
