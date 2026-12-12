@@ -1,4 +1,4 @@
-import { syncProgress } from "./progress-sync.js";
+import { syncProgress } from "./progress-sync.js?v=2";
 import { firebaseConfig } from "./firebase-config.js";
 import { defaultEdition, editions } from "./papers.js?v=4";
 import { repeatedMorningQuestions } from "./morning-repeats.js";
@@ -86,6 +86,46 @@ function sessionProgress(item, section, session) {
     section === "am2" || session.done && session.questions.includes(number - 1) ? "done" : "started"));
 }
 
+function correctProgress(item, session) {
+  return answeredQuestions("am2", session).flatMap(number => {
+    const entry = session.frequent ? morningCatalog[number - 1] : { item, question: item.morning[number - 1] };
+    if (!entry?.question || session.answers[number] !== entry.question.answer) return [];
+    const key = `${entry.item.id}/${entry.question.number}`;
+    return (repeatedMorningQuestions.get(key) ?? [key]).map(match => {
+      const [id, question] = match.split("/");
+      return progressKey(editionById.get(id), "am2", question, "correct");
+    });
+  });
+}
+
+function afternoonAnswers(item, section, session) {
+  return item.papers[section].flatMap((question, index) => {
+    const fields = question.groups.flatMap(group => group.fields).flatMap(field => {
+      const value = session?.answers?.[answerKey(index, field)];
+      return typeof value === "string" ? [[field.id, value]] : [];
+    });
+    if (!fields.length) return [];
+    return [[progressKey(item, section, index + 1, "answer"), JSON.stringify(Object.fromEntries(fields))]];
+  });
+}
+
+function savedHistory(key) {
+  try { return localStorage.getItem(`au-practice-history:${key}`); }
+  catch { return null; }
+}
+
+function recordHistory(section, session) {
+  const entries = section.startsWith("am2")
+    ? correctProgress(edition, session).map(key => [key, true])
+    : afternoonAnswers(edition, section, session);
+  const changed = entries.filter(([key, value]) => savedHistory(key) !== String(value));
+  for (const [key, value] of changed) {
+    try { localStorage.setItem(`au-practice-history:${key}`, String(value)); }
+    catch { storageFailed = true; }
+  }
+  if (cloud.active) cloud.write(changed);
+}
+
 function save(section, value) {
   const previous = load(section);
   const progress = !value.frequent && (section === "am2" || value.done || previous !== value)
@@ -98,6 +138,7 @@ function save(section, value) {
   } catch {
     storageFailed = true;
   }
+  recordHistory(section, value);
   if (cloud.active) cloud.add(sessionProgress(edition, section, value));
 }
 
@@ -111,6 +152,22 @@ function importBrowserProgress() {
     ];
   }));
   cloud.add([...keys, ...sessionProgress(editionById.get(defaultEdition), "am2", load("am2-frequent", defaultEdition))]);
+  const entries = editions.flatMap(item => Object.keys(sectionNames).flatMap(section => {
+    const session = load(section, item.id);
+    if (section === "am2") return item.morning.flatMap(question => {
+      const key = progressKey(item, section, question.number, "correct");
+      return savedHistory(key) === "true" || session?.answers?.[question.number] === question.answer ? [[key, true]] : [];
+    });
+    const current = new Map(afternoonAnswers(item, section, session));
+    return item.papers[section].flatMap((_, index) => {
+      const key = progressKey(item, section, index + 1, "answer");
+      const value = savedHistory(key) ?? current.get(key);
+      return value && !cloud.get(key) ? [[key, value]] : [];
+    });
+  }));
+  const frequent = load("am2-frequent", defaultEdition);
+  if (frequent) entries.push(...correctProgress(editionById.get(defaultEdition), frequent).map(key => [key, true]));
+  cloud.write(entries);
 }
 
 function escape(value) {
@@ -213,6 +270,25 @@ function morningOccurrences(id, number) {
     <summary>出題 ${matches.length}回</summary><p>${entries.join("、")}</p></details>`;
 }
 
+function isMorningCorrect(item, question, session = load("am2", item.id)) {
+  const key = progressKey(item, "am2", question.number, "correct");
+  return cloud.has(key) || savedHistory(key) === "true" || session?.answers?.[question.number] === question.answer;
+}
+
+function answerHistory(item, section, question, number, session) {
+  const key = progressKey(item, section, number, "answer");
+  const raw = cloud.get(key) ?? savedHistory(key) ?? new Map(afternoonAnswers(item, section, session)).get(key);
+  if (!raw) return "";
+  let answers;
+  try { answers = JSON.parse(raw); } catch { return ""; }
+  const rows = question.groups.flatMap(group => group.fields).map(field => {
+    const value = answers?.[field.id];
+    return typeof value === "string" && value.trim()
+      ? `<dt>${escape(field.label)}</dt><dd>${escape(value)}</dd>` : "";
+  }).join("");
+  return rows ? `<details class="answer-history"><summary>保存した答案を見る</summary><dl>${rows}</dl></details>` : "";
+}
+
 function editionRows(section, item) {
   const session = load(section, item.id);
   const { questions: completed } = completedQuestions(section, item.id, session);
@@ -224,14 +300,15 @@ function editionRows(section, item) {
   }
   const rows = questions.map((question, index) => {
     const number = index + 1;
-    const status = completed.has(number) ? "演習済み" : inProgress.has(number) ? "途中" : "未演習";
+    const correct = section === "am2" && isMorningCorrect(item, question, session);
+    const status = section === "am2" ? correct ? "正解済み" : "正解記録なし" : completed.has(number) ? "演習済み" : inProgress.has(number) ? "途中" : "未演習";
     const label = `問${number}`;
     const link = routeHash(`${section}/q/${number}`, item.id);
-    const theme = question.title ? `<a href="${link}">${escape(question.title)}</a>` : `<details>
+    const theme = question.title ? `<a href="${link}">${escape(question.title)}</a>${answerHistory(item, section, question, number, session)}` : `<details>
       <summary>問題文を見る</summary>
       <img class="question-image" src="${item.assets}/am2-${number}.webp" width="${question.width}" height="${question.height}" loading="lazy" alt="${label}の問題文と選択肢">
     </details>${morningOccurrences(item.id, number)}${morningStandardBadge(item.id, number)}`;
-    return `<li><a class="edition-question-number" href="${link}">${label}</a><div>${theme}</div><span class="edition-status" data-completed="${completed.has(number)}">${status}</span></li>`;
+    return `<li><a class="edition-question-number" href="${link}">${label}</a><div>${theme}</div><span class="edition-status" data-completed="${section === "am2" ? correct : completed.has(number)}">${status}</span></li>`;
   }).join("");
   return `<section class="surface edition-summary">
     <header><h2>${item.label}</h2><a class="button primary" href="${routeHash(section, item.id)}" aria-label="${item.label}の演習を開く">演習を開く</a></header>
@@ -245,7 +322,10 @@ function chooseEdition(section) {
   show(`<div class="narrow screen">
     <a href="#">科目一覧</a>
     <div class="screen-heading"><h1>${sectionNames[section]}の年度を選ぶ</h1>
-      <p>演習状況を表示します。ログインすると各問の進捗を別のブラウザでも確認できます。</p>
+      <p>${section === "am2"
+        ? "保存された履歴で一度でも正解した問題を「正解済み」と表示します。"
+        : "各問の最新の答案を「保存した答案を見る」から確認できます。"}
+        ログインすると別のブラウザでも確認できます。</p>
       ${section === "am2" ? "<p>出題回数は収録した17回分のうち、問題文・図表・選択肢が同じものを集計しています。</p>" : ""}</div>
     ${section === "am2" ? '<p><a class="button primary" href="#frequent/am2">出題回数順・頻出問題の演習</a></p>' : ""}
     <div class="edition-list">${editions.map(item => editionRows(section, item)).join("")}</div>
@@ -262,6 +342,7 @@ function frequentSetup() {
   const session = load(frequentStorage);
   const rows = entries => entries.map(({ item, question }) => `<li>
     <div><a href="${routeHash(`am2/q/${question.number}`, item.id)}">${item.label} 問${question.number}</a>
+      <small>${isMorningCorrect(item, question) ? "正解済み" : "正解記録なし"}</small>
       ${morningOccurrences(item.id, question.number)}${morningStandardBadge(item.id, question.number)}
       <details><summary>問題文を見る</summary>
         <img class="question-image" src="${item.assets}/am2-${question.number}.webp" width="${question.width}" height="${question.height}" loading="lazy" alt="問${question.number}の問題文と選択肢">
@@ -1007,18 +1088,18 @@ const cloud = syncProgress(firebaseConfig, {
   button: document.querySelector("#sync-login"),
   status: document.querySelector("#sync-status"),
   onChange() {
-    importButton.hidden = !cloud.active;
-    if (location.hash.startsWith("#years/") && !dialog.open) {
-      const expanded = [...app.querySelectorAll(".edition-summary > details")].map(details => details.open);
+    importButton.hidden = !cloud.ready;
+    if ((location.hash.startsWith("#years/") || app.querySelector("#start-frequent")) && !dialog.open) {
+      const expanded = [...app.querySelectorAll("details")].map(details => details.open);
       const top = window.scrollY;
       route();
-      app.querySelectorAll(".edition-summary > details").forEach((details, index) => { details.open = expanded[index]; });
+      app.querySelectorAll("details").forEach((details, index) => { details.open = expanded[index]; });
       window.scrollTo(0, top);
     }
   },
 });
 importButton.onclick = async () => {
   if (await choose("このブラウザの履歴を取り込みますか？",
-    "このブラウザにある各問の進捗を、ログイン中のGoogleアカウントの同期履歴に追加します。")) importBrowserProgress();
+    "このブラウザに保存された進捗と午後Ⅰ・Ⅱの答案を、ログイン中のアカウントに取り込みます。")) importBrowserProgress();
 };
 route();

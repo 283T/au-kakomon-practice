@@ -2,17 +2,18 @@ const sdk = "https://www.gstatic.com/firebasejs/13.4.0/firebase-";
 
 export function syncProgress(config, { button, status, onChange }) {
   let ref;
+  let ready = false;
   let sdkStore;
   let remote = {};
   let stop;
-  let pending = new Set();
+  let pending = new Map();
   let running = false;
   let queueKey;
-  let inFlight = new Set();
+  let inFlight = new Map();
 
   function persistQueue() {
     try {
-      if (queueKey) localStorage.setItem(queueKey, JSON.stringify([...new Set([...inFlight, ...pending])]));
+      if (queueKey) localStorage.setItem(queueKey, JSON.stringify([...new Map([...inFlight, ...pending])]));
     } catch {
       // The writes can still be submitted during this browser session.
     }
@@ -29,20 +30,20 @@ export function syncProgress(config, { button, status, onChange }) {
     const document = ref;
     const batch = pending;
     inFlight = batch;
-    pending = new Set();
+    pending = new Map();
     running = true;
     status.textContent = "同期中";
     try {
-      await sdkStore.setDoc(document, Object.fromEntries([...batch].map(key => [key, true])), { merge: true });
+      await sdkStore.setDoc(document, Object.fromEntries(batch), { merge: true });
       if (ref === document) status.textContent = "同期済み";
     } catch {
       if (ref === document) {
-        for (const key of batch) pending.add(key);
+        for (const [key, value] of batch) if (!pending.has(key)) pending.set(key, value);
         status.textContent = "同期できませんでした。再接続時に再試行します";
       }
       return;
     } finally {
-      inFlight = new Set();
+      inFlight = new Map();
       running = false;
       if (ref === document) persistQueue();
     }
@@ -60,10 +61,14 @@ export function syncProgress(config, { button, status, onChange }) {
       authSDK.onAuthStateChanged(auth, user => {
         stop?.();
         remote = {};
-        pending = new Set();
+        ready = false;
+        pending = new Map();
         queueKey = user ? `au-practice-sync:${user.uid}` : undefined;
         try {
-          if (queueKey) pending = new Set(JSON.parse(localStorage.getItem(queueKey)) ?? []);
+          if (queueKey) {
+            const entries = JSON.parse(localStorage.getItem(queueKey)) ?? [];
+            pending = new Map(entries.map(entry => typeof entry === "string" ? [entry, true] : entry));
+          }
         } catch {
           // Continue using the account's saved progress.
         }
@@ -78,6 +83,7 @@ export function syncProgress(config, { button, status, onChange }) {
         stop = store.onSnapshot(document, { includeMetadataChanges: true }, snapshot => {
           if (ref !== document) return;
           remote = snapshot.data() ?? {};
+          if (!snapshot.metadata.fromCache) ready = true;
           status.textContent = snapshot.metadata.hasPendingWrites ? "同期中" :
             snapshot.metadata.fromCache ? "端末に保存済みの同期履歴" : "同期済み";
           onChange();
@@ -108,13 +114,23 @@ export function syncProgress(config, { button, status, onChange }) {
 
   return {
     get active() { return Boolean(ref); },
-    has(key) { return remote[key] === true; },
+    get ready() { return ready; },
+    get(key) {
+      return pending.get(key) ?? inFlight.get(key) ?? remote[key];
+    },
+    has(key) { return this.get(key) === true; },
     add(keys) {
+      this.write(keys.map(key => [key, true]));
+    },
+    write(entries) {
       if (!ref) return;
-      for (const key of keys) {
-        if (!remote[key] && !inFlight.has(key)) pending.add(key);
+      let changed = false;
+      for (const [key, value] of entries) {
+        if (this.get(key) === value) continue;
+        pending.set(key, value);
+        changed = true;
       }
-      if (pending.size) {
+      if (changed) {
         persistQueue();
         schedule();
       }
